@@ -24,18 +24,30 @@ from _common import *
 
 from cefpython3 import cefpython as cef
 
+import json
 import os
 import sys
-import time
 
 # Size of the rect that is passed to SetAsChild(). It is divisible by the
 # common scale factors, so that the size in CSS pixels is a whole number.
 WIDTH, HEIGHT = 600, 450
 POPUP_WIDTH, POPUP_HEIGHT = 400, 300
+# Position of the window of the "rect" case. It is only set, not checked:
+# window.screenX/screenY can report the origin of the content instead of the
+# origin of the window, depending on the platform, the window decorations and
+# whether the window was initialized yet (https://crbug.com/40815883). They
+# are reported and printed for the log, but not asserted.
+X, Y = 60, 40
 
-# A window title that did not change for this long is the final one.
-SETTLE_TIME = 0.7
+# The page reports every 50 ms with a tick counter. The size of a window is
+# final when this many reports in a row had the same values. The time that
+# passes without a report does not count, so a stalled or throttled page is
+# not taken for a stable one: it just needs more time, up to TIMEOUT.
+STABLE_TICKS = 12
 TIMEOUT = 40
+
+# The values of a report that must stay the same for a window to be settled.
+SIZE_KEYS = ("w", "h", "scale", "pw", "ph")
 
 # window.open() is called from a page that is not loaded from a URL, so
 # the popup is created with the default window info of CEF unless
@@ -46,13 +58,18 @@ PAGE = """
 <script>
 var popup = %s ? window.open("about:blank", "p",
         "left=200,top=150,width=500,height=400") : null;
+var tick = 0;
 function report() {
-    var values = [window.innerWidth, window.innerHeight,
-                  window.devicePixelRatio];
+    var values = {t: ++tick, w: window.innerWidth, h: window.innerHeight,
+                  scale: window.devicePixelRatio,
+                  x: window.screenX, y: window.screenY};
     if (popup) {
-        values.push(popup.innerWidth, popup.innerHeight);
+        values.pw = popup.innerWidth;
+        values.ph = popup.innerHeight;
+        values.px = popup.screenX;
+        values.py = popup.screenY;
     }
-    document.title = values.join(",");
+    document.title = JSON.stringify(values);
 }
 setInterval(report, 50);
 </script>
@@ -74,8 +91,8 @@ def window_info(parent_function, *args):
 #          WindowInfo that OnBeforePopup() returns or None)
 CASES = [
     ("default", None, False, None),
-    ("rect", lambda: window_info("SetAsChild", rect_at(WIDTH, HEIGHT)),
-     False, None),
+    ("rect", lambda: window_info("SetAsChild",
+                                 rect_at(WIDTH, HEIGHT, X, Y)), False, None),
     ("no_rect", lambda: window_info("SetAsChild"), False, None),
     ("empty_rect",
      lambda: window_info("SetAsChild", rect_at(0, 0)), False, None),
@@ -108,7 +125,17 @@ class WindowSizeTest_IsolatedTest(unittest.TestCase):
             "root_cache_path": ROOT_CACHE_PATH,
         }
         # window.open() without a user gesture is blocked by default.
-        cef.Initialize(settings, switches={"disable-popup-blocking": ""})
+        # The windows of this test overlap, and Chromium slows down the
+        # timers of the page and stops updating window.screenX/screenY of a
+        # window that is covered by other windows or in the background, so
+        # this is turned off.
+        switches = {
+            "disable-popup-blocking": "",
+            "disable-backgrounding-occluded-windows": "",
+            "disable-renderer-backgrounding": "",
+            "disable-background-timer-throttling": "",
+        }
+        cef.Initialize(settings, switches=switches)
 
         cef_active = True
 
@@ -144,41 +171,50 @@ class WindowSizeTest_IsolatedTest(unittest.TestCase):
                 lambda: all(h._settled() for h in handlers.values()),
                 TIMEOUT),
             "Timed out waiting for the window sizes: " + str(
-                {n: (h.title, h._settled()) for n, h in handlers.items()}))
+                {n: (h.title, h.stable_ticks) for n, h in handlers.items()}))
         subtest_message("window sizes reported ok")
 
-        sizes = {name: h._sizes() for name, h in handlers.items()}
-        print("Sizes in CSS pixels (width, height, scale, popup width, "
-              "popup height): " + str(sizes))
+        data = {name: h.values for name, h in handlers.items()}
+        print("Reported values in CSS pixels: " + str(data))
 
-        default = sizes["default"]
-        default_size = default[:2]
+        def size(name):
+            return data[name]["w"], data[name]["h"], data[name]["scale"]
+
+        def popup_size(name):
+            return data[name]["pw"], data[name]["ph"], data[name]["scale"]
+
+        default_size = size("default")[:2]
 
         # 1. SetAsChild(0, rect) sets the content size.
-        self.assert_size(sizes["rect"], (WIDTH, HEIGHT), "rect")
-        self.assertNotEqual(default_size, sizes["rect"][:2],
+        self.assert_size(size("rect"), (WIDTH, HEIGHT), "rect")
+        self.assertNotEqual(default_size, size("rect")[:2],
                             "The default size must differ from the rect")
         subtest_message("SetAsChild(0, rect) ok")
 
         # 2. No rect or a rect without a positive size: the default size.
+        if LINUX:
+            # Independent of the comparisons below, which would also pass
+            # if every window without a rect got the same wrong size. CEF
+            # uses 800x600 when the bounds have no size
+            # (CefBrowserPlatformDelegateNativeLinux::CreateHostWindow()).
+            self.assert_size(size("default"), (800, 600), "default size")
         for name in ("no_rect", "empty_rect", "negative_rect"):
-            self.assertEqual(default_size, sizes[name][:2], name)
+            self.assertEqual(default_size, size(name)[:2], name)
         subtest_message("SetAsChild(0) without a size ok")
 
         # 3. Popups. The window.open() size is what CEF gives a popup when
         # OnBeforePopup() does not set a window info.
-        baseline = sizes["popup_default"][3:]
+        baseline = popup_size("popup_default")[:2]
         self.assertGreater(baseline[0], 0)
         self.assertGreater(baseline[1], 0)
         self.assertNotEqual(baseline, default_size)
         for name in ("popup_child_no_rect", "popup_as_popup"):
-            self.assertEqual(baseline, sizes[name][3:], name)
+            self.assertEqual(baseline, popup_size(name)[:2], name)
         subtest_message("OnBeforePopup() without a rect keeps the "
                         "window.open() size ok")
-        self.assert_size(
-            sizes["popup_child_rect"][3:] + (sizes["popup_child_rect"][2],),
-            (POPUP_WIDTH, POPUP_HEIGHT), "popup_child_rect")
-        self.assertNotEqual(baseline, sizes["popup_child_rect"][3:])
+        self.assert_size(popup_size("popup_child_rect"),
+                         (POPUP_WIDTH, POPUP_HEIGHT), "popup_child_rect")
+        self.assertNotEqual(baseline, popup_size("popup_child_rect")[:2])
         subtest_message("OnBeforePopup() with a rect overrides the "
                         "window.open() size ok")
 
@@ -191,7 +227,8 @@ class WindowSizeTest_IsolatedTest(unittest.TestCase):
         show_test_summary(__file__)
 
     def assert_size(self, size, expected, name):
-        """The rect is in pixels on Windows and Linux and in points on Mac
+        """Compare a size in CSS pixels with the rect.
+        The rect is in pixels on Windows and Linux and in points on Mac
         (see WindowInfo.SetAsChild()). The size in CSS pixels is a whole
         number and CEF converts the rect to DIPs and back, so at a
         fractional scale factor it can differ from the rect by a pixel or
@@ -213,7 +250,8 @@ class Handler(object):
         self.popup_window_info = popup_window_info
         self.expects_popup = False
         self.title = ""
-        self.changed = 0
+        self.values = {}
+        self.stable_ticks = 0
 
     def OnBeforePopup(self, window_info_out, **_):
         if self.popup_window_info:
@@ -224,23 +262,25 @@ class Handler(object):
         if browser.IsPopup():
             return
         self.title = title
-        self.changed = time.monotonic()
-
-    def _sizes(self):
-        """(width, height, scale[, popup width, popup height])"""
-        values = [float(v) for v in self.title.split(",")]
-        return tuple(int(v) if i != 2 else v for i, v in enumerate(values))
+        try:
+            values = json.loads(title)
+        except ValueError:
+            return  # The title of the page before the first report.
+        # Settled when the sizes stay the same. The positions are not
+        # compared: they can flip between two values (see X, Y above).
+        if all(values.get(k) == self.values.get(k) for k in SIZE_KEYS):
+            self.stable_ticks += 1
+        else:
+            self.stable_ticks = 0
+        self.values = values
 
     def _settled(self):
-        try:
-            values = self._sizes()
-        except ValueError:
+        values = self.values
+        if not values or values["w"] <= 0 or values["h"] <= 0:
             return False
-        if values[0] <= 0 or values[1] <= 0:
+        if self.expects_popup and not values.get("pw", 0) > 0:
             return False
-        if self.expects_popup and (len(values) < 5 or values[3] <= 0):
-            return False
-        return time.monotonic() - self.changed >= SETTLE_TIME
+        return self.stable_ticks >= STABLE_TICKS
 
 
 if __name__ == "__main__":
