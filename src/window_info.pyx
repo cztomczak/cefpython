@@ -65,6 +65,7 @@ cdef void SetCefWindowInfo(
         cdef CefRect windowRect
         cdef CefString windowName
         cdef RECT rect
+        cdef CefRect cefBounds
 
     # CHILD WINDOW
     if windowInfo.windowType == "child":
@@ -98,12 +99,20 @@ cdef void SetCefWindowInfo(
     # POPUP WINDOW - Windows only
     IF UNAME_SYSNAME == "Windows":
         if windowInfo.windowType == "popup":
+            cefBounds = cefWindowInfo.bounds
             PyToCefString(windowInfo.windowName, windowName)
             cefWindowInfo.SetAsPopup(
                     <CefWindowHandle>windowInfo.parentWindowHandle,
                     windowName)
             # SetAsPopup() sets the bounds to CW_USEDEFAULT (chosen by
-            # Windows), so set the rect after it.
+            # Windows). As on Linux and Mac, keep a size CEF already set:
+            # the window.open() size of a popup. A new CefWindowInfo has a
+            # size of 0, and CW_USEDEFAULT is negative. Not for an owned
+            # popup: CEF passes its bounds to CreateWindowEx() unadjusted,
+            # and a CW_USEDEFAULT x makes y a show command.
+            if (cefBounds.width > 0 and cefBounds.height > 0
+                    and not windowInfo.parentWindowHandle):
+                cefWindowInfo.bounds = cefBounds
             if HasWindowSize(windowInfo.windowRect):
                 cefWindowInfo.bounds = PyToCefRect(windowInfo.windowRect)
             cefWindowInfo.runtime_style = CEF_RUNTIME_STYLE_ALLOY

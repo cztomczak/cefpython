@@ -36,7 +36,10 @@ browser (on Windows this calls [SetAsPopup](#setaspopup)). `windowRect`
 then sets the position of the window and the size of its content area,
 in pixels on Windows and Linux and in points on Mac. CEF or the window
 manager can still move the window, for example to keep it on screen.
-A `windowRect` without a positive width and height is ignored. See the
+A `windowRect` without a positive width and height is ignored, so a
+popup set up in [LifespanHandler](LifespanHandler.md).OnBeforePopup()
+keeps the size that window.open() asked for, if it gave both a width
+and a height. See the
 [window_size.py](../examples/snippets/window_size.py) snippet.
 
 On Linux a nonzero `parentWindowHandle` must be an X11 window ID. CEF can
