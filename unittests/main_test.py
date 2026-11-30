@@ -209,12 +209,6 @@ class MainTest_IsolatedTest(unittest.TestCase):
             cef.LoadCrlSetsFile(crlset)
             subtest_message("cef.LoadCrlSetsFile ok")
 
-        # High DPI on Windows. cef.Initialize() makes the process DPI aware
-        # unless its DPI awareness was already set.
-        if WINDOWS:
-            self.assertTrue(cef.WindowUtils.IsProcessDpiAware())
-            subtest_message("cef.WindowUtils.IsProcessDpiAware() ok")
-
         # Global handler
         global_handler = GlobalHandler(self)
         cef.SetGlobalClientCallback("OnAfterCreated",

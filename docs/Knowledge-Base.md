@@ -331,8 +331,6 @@ Chromium scales pages for each display, so no extra code is needed.
 Windows lets a process set its DPI awareness only once. If it was already
 set, by an application manifest, the python.exe Compatibility settings or
 a GUI toolkit, CEF keeps that setting.
-[WindowUtils.IsProcessDpiAware()](../api/WindowUtils.md#isprocessdpiaware-win)
-tells whether the process is DPI aware.
 
 A GUI toolkit initialized before `cef.Initialize()` may read the display
 DPI while the process is still DPI unaware and size its UI for 96 DPI

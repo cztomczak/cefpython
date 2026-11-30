@@ -530,7 +530,7 @@ most important application-facing changes are:
 | `PaintBuffer.GetString(mode, origin)` | Removed; it was deprecated. Use `PaintBuffer.GetBytes(mode, origin)`, which takes the same arguments. |
 | `cef.GetCommandLineSwitch(key)` | Removed from the documentation. It was never implemented, so calling it raised `AttributeError` in v66 too. |
 | `WindowUtils.gtk_plug_new()` and `gtk_widget_show()` (Linux) | Removed; CEF Python no longer links GTK. |
-| `DpiAware` class (Windows) | Removed. Delete calls to `EnableHighDpiSupport()` and `SetProcessDpiAware()`: `cef.Initialize()` sets Per-Monitor V2 DPI awareness unless it was already set. A GUI toolkit initialized earlier may size its UI for 96 DPI; then declare DPI awareness in a manifest or call `cef.Initialize()` first. For `GetSystemDpi()`, `Scale()` and `CalculateWindowSize()`, use your toolkit's DPI API or Win32 `GetDpiForWindow()`; for `IsProcessDpiAware()`, use [WindowUtils.IsProcessDpiAware()](../api/WindowUtils.md#isprocessdpiaware-win). |
+| `DpiAware` class (Windows) | Removed. Delete calls to `EnableHighDpiSupport()` and `SetProcessDpiAware()`: `cef.Initialize()` sets Per-Monitor V2 DPI awareness unless it was already set. A GUI toolkit initialized earlier may size its UI for 96 DPI; then declare DPI awareness in a manifest or call `cef.Initialize()` first. For `GetSystemDpi()`, `Scale()` and `CalculateWindowSize()`, use your toolkit's DPI API or Win32 `GetDpiForWindow()`; for `IsProcessDpiAware()`, use Win32 `GetProcessDpiAwareness()`. |
 | `WebPluginInfo` and the legacy plugin APIs | Removed along with Chromium's legacy plugin support. |
 
 The following application and browser settings were removed or changed.
