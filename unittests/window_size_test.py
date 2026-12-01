@@ -221,6 +221,7 @@ class WindowSizeTest_IsolatedTest(unittest.TestCase):
         for browser in all_browsers:
             browser.CloseBrowser(True)
         del browser
+        all_browsers.clear()
         do_message_loop_work(25)
         shutdown_cef()
         subtest_message("cef.Shutdown() ok")
