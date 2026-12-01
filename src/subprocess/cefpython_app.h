@@ -23,6 +23,10 @@ class CefPythonApp :
                    CefRefPtr<CefDictionaryValue> > >
                    AppliedJavascriptBindingsMap;
   AppliedJavascriptBindingsMap appliedJavascriptBindings_;
+  // Key: frame identifier. The bindings sent through a frame that runs in
+  // another renderer process than the main frame (site isolation), and
+  // the frame's V8 context they were sent for.
+  AppliedJavascriptBindingsMap frameJavascriptBindings_;
   std::map<int, int> browserViewCount_;
 
  public:
@@ -107,14 +111,30 @@ class CefPythonApp :
                                     CefRefPtr<CefDictionaryValue> data);
   CefRefPtr<CefDictionaryValue> GetJavascriptBindings(
                                     CefRefPtr<CefBrowser> browser);
+  // The bindings for |context| of |frame|: those sent through the main
+  // frame when the main frame runs in this renderer process, otherwise
+  // those sent through |frame| for |context|.
+  CefRefPtr<CefDictionaryValue> GetJavascriptBindings(
+                                    CefRefPtr<CefBrowser> browser,
+                                    CefRefPtr<CefFrame> frame,
+                                    CefRefPtr<CefV8Context> context);
 
   void RemoveJavascriptBindings(CefRefPtr<CefBrowser> browser);
 
   bool BindedFunctionExists(CefRefPtr<CefBrowser> browser,
+                                    CefRefPtr<CefFrame> frame,
+                                    CefRefPtr<CefV8Context> context,
                                     const CefString& funcName);
 
   void DoJavascriptBindingsForBrowser(CefRefPtr<CefBrowser> browser,
                                       bool force);
+
+  // Binds |frame| if it has a V8 context, in a posted task when called
+  // inside V8. Otherwise the bindings are applied when its context is
+  // created.
+  void DoJavascriptBindingsForFrameIfReady(CefRefPtr<CefBrowser> browser,
+                                           CefRefPtr<CefFrame> frame,
+                                           bool force);
 
   void DoJavascriptBindingsForFrame(CefRefPtr<CefBrowser> browser,
                                     CefRefPtr<CefFrame> frame,

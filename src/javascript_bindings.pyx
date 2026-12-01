@@ -4,6 +4,30 @@
 
 include "cefpython.pyx"
 
+cdef void SetFrameInMainFrameProcess(PyBrowser pyBrowser, str frameId,
+                                     py_bool inMainFrameProcess) except *:
+    # The subframes with a V8 context that run in another renderer process
+    # than the main frame (site isolation). Only these get the bindings
+    # through themselves. The OnContextReleased message of a frame that is
+    # destroyed (removed, navigated to another process) often doesn't
+    # arrive, so frames that no longer exist are dropped when one is added.
+    cdef CefRefPtr[CefBrowser] cefBrowser
+    cdef CefRefPtr[CefFrame] cefFrame
+    cdef set frames = pyBrowser.GetUserData("__outOfProcessFrames")
+    if frames is None:
+        frames = set()
+        pyBrowser.SetUserData("__outOfProcessFrames", frames)
+    if inMainFrameProcess:
+        frames.discard(frameId)
+        return
+    cefBrowser = pyBrowser.GetCefBrowser()
+    for oldFrameId in list(frames):
+        cefFrame = cefBrowser.get().GetFrameByIdentifier(
+                PyToCefStringValue(oldFrameId))
+        if not cefFrame.get() or not cefFrame.get().IsValid():
+            frames.discard(oldFrameId)
+    frames.add(frameId)
+
 cdef class JavascriptBindings:
     # By default binding only to top frame.
     cdef public py_bool bindToFrames
@@ -91,31 +115,62 @@ cdef class JavascriptBindings:
 
     cdef py_void RebindBrowser(self, PyBrowser pyBrowser,
                                py_bool force=False):
-        cdef dict functions
-        cdef dict properties
-        cdef dict objects
+        cdef CefRefPtr[CefBrowser] cefBrowser = pyBrowser.GetCefBrowser()
+        cdef CefRefPtr[CefFrame] cefFrame
+        cdef cpp_vector[CefString] frameIds
+        cdef cpp_vector[CefString].iterator iterator
+        cdef set outOfProcessFrames = \
+                pyBrowser.GetUserData("__outOfProcessFrames") or set()
+        self.SendBindings(cefBrowser, cefBrowser.get().GetMainFrame(), force)
+        # Also through every subframe that runs in another renderer process
+        # than the main frame (site isolation), which gets the bindings only
+        # through the frame itself (Issue #468).
+        cefBrowser.get().GetFrameIdentifiers(frameIds)
+        iterator = frameIds.begin()
+        while iterator != frameIds.end():
+            if CefToPyString(deref(iterator)) in outOfProcessFrames:
+                cefFrame = cefBrowser.get().GetFrameByIdentifier(
+                        deref(iterator))
+                if cefFrame.get() and not cefFrame.get().IsMain():
+                    self.SendBindings(cefBrowser, cefFrame, force)
+            preinc(iterator)
+
+    cdef py_void SendBindings(self, CefRefPtr[CefBrowser] cefBrowser,
+                              CefRefPtr[CefFrame] cefFrame,
+                              py_bool force=False):
+        cdef dict functions = {}
+        cdef dict properties = {}
+        cdef dict objects = {}
         cdef dict methods
+        cdef CefRefPtr[CefProcessMessage] message
+        if not cefFrame.get() or not cefFrame.get().IsValid():
+            return
         # Send to the Renderer process: functions, properties,
-        # objects and its methods, bindToFrames.
-        functions = {}
-        for funcName in self.functions:
-            functions[funcName] = None
-        properties = self.properties
-        objects = {}
-        for objectName in self.objects:
-            methods = {}
-            for methodName in self.objects[objectName]:
-                methods[methodName] = None
-            objects[objectName] = methods
-        mainFrame = pyBrowser.GetMainFrame()
-        if mainFrame.IsValid():
-            mainFrame.SendProcessMessage(cef_types.PID_RENDERER,
-                mainFrame.frameId, "DoJavascriptBindings", [{
-                        "functions": functions,
-                        "properties": properties,
-                        "objects": objects,
-                        "bindToFrames": self.bindToFrames
-                        }, force])
+        # objects and its methods, bindToFrames. Sent through the main
+        # frame, they apply to the frames in the main frame's renderer
+        # process. Sent through a subframe, they apply to that frame, if
+        # it runs in another renderer process. Without bindToFrames a
+        # subframe gets none of them, so that the bindings for the main
+        # frame don't reach the renderer process of a cross-site frame.
+        if cefFrame.get().IsMain() or self.bindToFrames:
+            for funcName in self.functions:
+                functions[funcName] = None
+            properties = self.properties
+            for objectName in self.objects:
+                methods = {}
+                for methodName in self.objects[objectName]:
+                    methods[methodName] = None
+                objects[objectName] = methods
+        message = CefProcessMessage_Create(
+                PyToCefStringValue("DoJavascriptBindings"))
+        PyListToExistingCefListValue(cefBrowser.get().GetIdentifier(),
+                CefToPyString(cefFrame.get().GetIdentifier()), [{
+                    "functions": functions,
+                    "properties": properties,
+                    "objects": objects,
+                    "bindToFrames": self.bindToFrames
+                    }, force], message.get().GetArgumentList())
+        cefFrame.get().SendProcessMessage(cef_types.PID_RENDERER, message)
 
     cpdef dict GetProperties(self):
         return self.properties
