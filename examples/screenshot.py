@@ -88,7 +88,8 @@ def main():
     create_browser(browser_settings)
     cef.MessageLoop()
     cef.Shutdown()
-    print("[screenshot.py] Opening screenshot.png in default browser")
+    print("[screenshot.py] Opening screenshot.png in default browser/app")
+    # webbrowser module opens either default browser or default app
     webbrowser.open("file://" + os.path.abspath(SCREENSHOT_PATH))
 
 
