@@ -56,6 +56,10 @@ def main():
     assert int(cef.__version__.split(".")[0]) >= 55, "CEF Python v55.3+ required to run this"
     sys.excepthook = cef.ExceptHook  # To shutdown all CEF processes on error
     # Tk must be initialized before CEF otherwise fatal error (Issue #306)
+    # On Windows this means Tk reads the display DPI before cef.Initialize()
+    # makes the process DPI aware, so Tk widgets and the window size are not
+    # scaled on High DPI displays (see "High DPI support on Windows" in
+    # docs/Knowledge-Base.md).
     root = tk.Tk()
     app = MainFrame(root)
     settings = {}
