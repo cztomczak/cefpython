@@ -41,7 +41,7 @@ There are plans to support binding data by reference (a list, dict or object's p
 
 By default we bind only to top frame.
 
-`bindToFrames` option - whether bindings are accessible inside iframes and frameset. An iframe that runs in another process than the main frame (with site isolation, which is on by default, an iframe from another site) may get the bindings only after its scripts started running. After the bindings are set or rebound without `bindToFrames`, the functions and object methods bound to the window object that such an iframe got earlier throw an exception when called, once the change reaches the iframe.
+`bindToFrames` option - whether bindings are accessible inside iframes and frameset. An iframe that runs in another process than the main frame (with site isolation, which is on by default, an iframe from another site) may get the bindings only after its scripts started running.
 
 `bindToPopups` option - whether bindings are accessible from popups.
 

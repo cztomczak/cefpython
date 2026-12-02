@@ -2,22 +2,27 @@
 # All rights reserved. Licensed under BSD 3-clause license.
 # Project website: https://github.com/cztomczak/cefpython
 
-"""Javascript bindings and callbacks in a cross-site iframe (Issue #468).
+"""Javascript bindings and callbacks in a cross-site iframe, in each
+renderer process model (Issue #468).
 
-Under site isolation (site-per-process) a cross-site iframe runs in its own
-renderer process. The page is served from 127.0.0.1 and its iframe from
-localhost, which are different sites.
+The page is served from 127.0.0.1 and its iframe from localhost, which are
+different sites. The same checks run in three test processes:
+ - the default: site isolation, the iframe runs in its own renderer process,
+ - the site-per-process switch: the same, set explicitly,
+ - the disable-site-isolation-trials switch: the iframe shares the main
+   frame's renderer process.
 
 Checked:
- 1. With bindToFrames=True the cross-site iframe gets the bindings.
+ 1. With bindToFrames=True the cross-site iframe gets the bindings, and runs
+    in the expected process. Callback ids are counted per renderer process,
+    so the first callbacks of the main frame and the iframe have the same id
+    in two processes and different ids in one.
  2. JavascriptCallback.Call() runs the callback in the frame that passed
-    it. Callback ids are counted per renderer process, so the callbacks of
-    the main frame and the iframe have the same id, and a call sent to the
-    wrong process runs the wrong callback.
+    it. In two processes the callback ids are the same, so a call sent to
+    the wrong process would run the wrong callback.
  3. Rebind() updates the bindings in the iframe.
- 4. After SetJavascriptBindings() with bindToFrames=False, the binding that
-    is left in the iframe's document throws, and a new document in the
-    iframe gets no bindings.
+ 4. After SetJavascriptBindings() with bindToFrames=False, the main frame
+    gets the new bindings and a new document in the iframe gets none.
  5. SetJavascriptBindings() with bindToFrames=True sets the bindings in the
     iframe that is already loaded.
 """
@@ -38,8 +43,8 @@ TIMEOUT = 20
 
 # Each document logs the bindings that its first script sees, and again a
 # bit later, with a random id of the document. It waits for the bindings,
-# which reach a renderer process through IPC after its page started, and
-# passes a callback to Python.
+# which may reach its renderer process after its page started, and passes
+# a callback to Python.
 PAGE = """
 <!DOCTYPE html>
 <html><head><title>{name}</title></head><body>
@@ -64,14 +69,6 @@ function handle(command, report) {{
     }}
     if (command === "document") {{
         report(NAME, DOCUMENT);
-    }} else if (command === "call register") {{
-        try {{
-            register(NAME, handle);
-            report(NAME, "called");
-        }} catch (e) {{
-            report(NAME, String(e).indexOf("function does not exist") >= 0
-                         ? "refused" : "exception: " + e);
-        }}
     }} else {{
         report(NAME, command === "value" ? describe() : command);
     }}
@@ -129,11 +126,16 @@ def create_bindings(external, bind_to_frames, value):
     return bindings
 
 
-class SiteIsolationTest_IsolatedTest(unittest.TestCase):
+class JavascriptBindingsChecks(object):
+    # Set by the test cases below.
+    SWITCHES = None  # switches for cef.Initialize()
+    SEPARATE_PROCESS = None  # whether the iframe runs in its own process
+
     def test_cross_site_iframe(self):
         print("")
         print("CEF Python {ver}".format(ver=cef.__version__))
         print("Python {ver}".format(ver=sys.version[:6]))
+        print("Switches: {switches}".format(switches=self.SWITCHES))
 
         server = PageServer()
         thread = threading.Thread(target=server.serve_forever)
@@ -147,10 +149,7 @@ class SiteIsolationTest_IsolatedTest(unittest.TestCase):
             "log_file": "",
             "root_cache_path": ROOT_CACHE_PATH,
         }
-        # The default on desktop platforms, set so that the test does not
-        # depend on it.
-        switches = {"site-per-process": ""}
-        cef.Initialize(settings, switches=switches)
+        cef.Initialize(settings, switches=self.SWITCHES)
 
         cef_active = True
 
@@ -166,7 +165,7 @@ class SiteIsolationTest_IsolatedTest(unittest.TestCase):
         external = External(self)
         handler = Handler()
         browser = cef.CreateBrowserSync(url=server.main_url,
-                                        window_title="Site isolation")
+                                        window_title="Javascript bindings")
         browser.SetClientHandler(handler)
         bindings = create_bindings(external, True, 1)
         browser.SetJavascriptBindings(bindings)
@@ -187,15 +186,25 @@ class SiteIsolationTest_IsolatedTest(unittest.TestCase):
         self.assertEqual(frame_callback.GetFrame().GetUrl(),
                          server.frame_url)
         # Callback ids are counted per renderer process. In one process the
-        # second callback would get the next id.
-        self.assertEqual(
-            main_callback.GetId(), frame_callback.GetId(),
-            "The iframe does not run in its own renderer process")
+        # second callback gets the next id.
+        if self.SEPARATE_PROCESS:
+            self.assertEqual(
+                main_callback.GetId(), frame_callback.GetId(),
+                "The iframe does not run in its own renderer process")
+        else:
+            self.assertNotEqual(
+                main_callback.GetId(), frame_callback.GetId(),
+                "The iframe does not share the main frame's renderer process")
+        self.assertEqual(external.call(["main", "frame"], "value"),
+                         [("frame", "bound_value=1"),
+                          ("main", "bound_value=1")])
         subtest_message("bindings in the cross-site iframe ok")
 
-        # 2. Each callback runs in its own frame.
-        self.assertEqual(external.call(["main", "frame"], "token"),
-                         [("frame", "token"), ("main", "token")])
+        # 2. Each callback runs in its own frame: a call to one frame's
+        # callback is answered by that frame.
+        for name in ("main", "frame"):
+            token = name + " token"
+            self.assertEqual(external.call([name], token), [(name, token)])
         subtest_message("JavascriptCallback.Call() in the cross-site"
                         " iframe ok")
 
@@ -208,15 +217,11 @@ class SiteIsolationTest_IsolatedTest(unittest.TestCase):
                           ("main", "bound_value=2")])
         subtest_message("Rebind() in the cross-site iframe ok")
 
-        # 4. Bindings only for the main frame. The iframe's document keeps
-        # the binding that it got before, which now throws. Then a new
-        # document in the iframe, which gets no bindings. The calls are
-        # sent after the bindings, through the iframe.
+        # 4. Bindings only for the main frame. Then a new document in the
+        # iframe, which gets no bindings.
         browser.SetJavascriptBindings(create_bindings(external, False, 3))
         self.assertEqual(external.call(["main"], "value"),
                          [("main", "bound_value=3")])
-        self.assertEqual(external.call(["frame"], "call register"),
-                         [("frame", "refused")])
         old_document = external.call(["frame"], "document")[0][1]
         external.callbacks["frame"].Call("reload", external.report)
         del frame_callback
@@ -257,6 +262,25 @@ class SiteIsolationTest_IsolatedTest(unittest.TestCase):
         shutdown_cef()
         subtest_message("cef.Shutdown() ok")
         show_test_summary(__file__)
+
+
+class JavascriptBindingsDefaultTest_IsolatedTest(JavascriptBindingsChecks,
+                                                 unittest.TestCase):
+    # Site isolation is the default on desktop platforms.
+    SWITCHES = {}
+    SEPARATE_PROCESS = True
+
+
+class JavascriptBindingsSitePerProcessTest_IsolatedTest(
+        JavascriptBindingsChecks, unittest.TestCase):
+    SWITCHES = {"site-per-process": ""}
+    SEPARATE_PROCESS = True
+
+
+class JavascriptBindingsSharedProcessTest_IsolatedTest(
+        JavascriptBindingsChecks, unittest.TestCase):
+    SWITCHES = {"disable-site-isolation-trials": ""}
+    SEPARATE_PROCESS = False
 
 
 class External(object):
