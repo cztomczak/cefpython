@@ -39,6 +39,18 @@ static bool BindToFrames(CefRefPtr<CefDictionaryValue> jsBindings) {
             && jsBindings->GetBool("bindToFrames");
 }
 
+bool IsInMainFrameProcess(CefRefPtr<CefBrowser> browser,
+                          CefRefPtr<CefFrame> frame) {
+    if (frame->IsMain()) {
+        return true;
+    }
+    // As of CEF 147, include/cef_browser.h says for
+    // CefBrowser::GetMainFrame(): "In the renderer process this will return
+    // NULL if the main frame is hosted in a different renderer process (e.g.
+    // for cross-origin sub-frames)." Re-check this on CEF upgrades.
+    return browser.get() && browser->GetMainFrame().get() != nullptr;
+}
+
 CefPythonApp::CefPythonApp() {
 #ifdef BROWSER_PROCESS
     cefpython_GetDebugOptions(&g_debug);
@@ -195,10 +207,12 @@ void CefPythonApp::OnContextCreated(CefRefPtr<CefBrowser> browser,
             "OnContextCreated");
     CefRefPtr<CefListValue> arguments = message->GetArgumentList();
     arguments->SetString(0, frame->GetIdentifier());
-    // Whether the frame runs in the main frame's renderer process. A frame
-    // in another process gets the bindings through itself.
-    arguments->SetBool(1, frame->IsMain()
-                          || browser->GetMainFrame().get() != nullptr);
+    // Argument 1 is the inMainFrameProcess parameter of
+    // V8ContextHandler_OnContextCreated(), which
+    // ClientHandler::OnProcessMessageReceived() passes it to. A frame in
+    // another renderer process than the main frame gets the bindings
+    // through itself.
+    arguments->SetBool(1, IsInMainFrameProcess(browser, frame));
     frame->SendProcessMessage(PID_BROWSER, message);
     CefRefPtr<CefDictionaryValue> jsBindings = GetJavascriptBindings(
             browser, frame, context);
@@ -208,14 +222,9 @@ void CefPythonApp::OnContextCreated(CefRefPtr<CefBrowser> browser,
         // the main frame, they will be set a moment later due to
         // process messaging delay. The code seems to be executed
         // only for iframes.
-        if (frame->IsMain()) {
-            DoJavascriptBindingsForFrame(browser, frame, context, false);
-        } else {
-            if (jsBindings->HasKey("bindToFrames")
-                    && jsBindings->GetType("bindToFrames") == VTYPE_BOOL
-                    && jsBindings->GetBool("bindToFrames")) {
-                DoJavascriptBindingsForFrame(browser, frame, context, false);
-            }
+        if (frame->IsMain() || BindToFrames(jsBindings)) {
+            DoJavascriptBindingsForFrameWithContext(browser, frame, context,
+                                                    false);
         }
     }
 }
@@ -237,17 +246,17 @@ void CefPythonApp::OnContextReleased(CefRefPtr<CefBrowser> browser,
     // when this is not the main frame? It could fail, so
     // it is more reliable to always use the main browser.
     frame->SendProcessMessage(PID_BROWSER, message);
-    AppliedJavascriptBindingsMap::iterator applied =
+    FrameContextBindingsMap::iterator applied =
             appliedJavascriptBindings_.find(frame->GetIdentifier());
     if (applied != appliedJavascriptBindings_.end()
             && applied->second.first->IsSame(context)) {
         appliedJavascriptBindings_.erase(applied);
     }
-    AppliedJavascriptBindingsMap::iterator sent =
-            frameJavascriptBindings_.find(frame->GetIdentifier());
-    if (sent != frameJavascriptBindings_.end()
+    FrameContextBindingsMap::iterator sent =
+            outOfProcessFrameBindings_.find(frame->GetIdentifier());
+    if (sent != outOfProcessFrameBindings_.end()
             && sent->second.first->IsSame(context)) {
-        frameJavascriptBindings_.erase(sent);
+        outOfProcessFrameBindings_.erase(sent);
     }
     // ------------------------------------------------------------------------
     // 2. Remove python callbacks for a frame.
@@ -294,7 +303,7 @@ bool CefPythonApp::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
             if (!frame.get() || frame->IsMain()) {
                 SetJavascriptBindings(browser, jsBindings);
                 DoJavascriptBindingsForBrowser(browser, args->GetBool(1));
-            } else if (!browser->GetMainFrame().get()) {
+            } else if (!IsInMainFrameProcess(browser, frame)) {
                 // Sent through a subframe, and the main frame runs in
                 // another renderer process: under site isolation a
                 // cross-site frame runs in its own renderer process
@@ -307,10 +316,10 @@ bool CefPythonApp::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
                 // binding left in the document throws when called.
                 CefRefPtr<CefV8Context> context = frame->GetV8Context();
                 if (context.get() && context->IsValid()) {
-                    frameJavascriptBindings_[frame->GetIdentifier()] =
+                    outOfProcessFrameBindings_[frame->GetIdentifier()] =
                             std::make_pair(context, jsBindings);
                     if (BindToFrames(jsBindings)) {
-                        DoJavascriptBindingsForFrameIfReady(
+                        DoJavascriptBindingsForFrame(
                                 browser, frame, args->GetBool(1));
                     }
                 }
@@ -361,14 +370,12 @@ CefRefPtr<CefDictionaryValue> CefPythonApp::GetJavascriptBindings(
                                     CefRefPtr<CefBrowser> browser,
                                     CefRefPtr<CefFrame> frame,
                                     CefRefPtr<CefV8Context> context) {
-    // GetMainFrame() returns null when the main frame runs in another
-    // renderer process.
-    if (frame->IsMain() || browser->GetMainFrame().get()) {
+    if (IsInMainFrameProcess(browser, frame)) {
         return GetJavascriptBindings(browser);
     }
-    AppliedJavascriptBindingsMap::iterator it =
-            frameJavascriptBindings_.find(frame->GetIdentifier());
-    if (it != frameJavascriptBindings_.end()
+    FrameContextBindingsMap::iterator it =
+            outOfProcessFrameBindings_.find(frame->GetIdentifier());
+    if (it != outOfProcessFrameBindings_.end()
             && it->second.first->IsSame(context)) {
         return it->second.second;
     }
@@ -448,9 +455,7 @@ void CefPythonApp::DoJavascriptBindingsForBrowser(
     }
     std::vector<CefString> frameIds;
     std::vector<CefString> frameNames;
-    if (jsBindings->HasKey("bindToFrames")
-            && jsBindings->GetType("bindToFrames") == VTYPE_BOOL
-            && jsBindings->GetBool("bindToFrames")) {
+    if (BindToFrames(jsBindings)) {
         // GetFrameIdentifiers() is buggy, returns always a vector
         // filled with zeroes (as of revision 1448). Use GetFrameNames()
         // instead.
@@ -500,11 +505,11 @@ void CefPythonApp::DoJavascriptBindingsForBrowser(
                           " GetFrameByIdentifier() failed";
             continue;
         }
-        DoJavascriptBindingsForFrameIfReady(browser, frame, force);
+        DoJavascriptBindingsForFrame(browser, frame, force);
     }
 }
 
-void CefPythonApp::DoJavascriptBindingsForFrameIfReady(
+void CefPythonApp::DoJavascriptBindingsForFrame(
                         CefRefPtr<CefBrowser> browser,
                         CefRefPtr<CefFrame> frame,
                         bool force) {
@@ -512,7 +517,7 @@ void CefPythonApp::DoJavascriptBindingsForFrameIfReady(
     if (!context.get() || !context->IsValid()) {
         // No valid context yet; OnContextCreated will register globals
         // directly once the context exists and bindings are set.
-        LOG(INFO) << "[renderer] DoJavascriptBindingsForFrameIfReady():"
+        LOG(INFO) << "[renderer] DoJavascriptBindingsForFrame():"
                      " V8 context not available yet, deferring bindings"
                      " to OnContextCreated";
         return;
@@ -521,7 +526,8 @@ void CefPythonApp::DoJavascriptBindingsForFrameIfReady(
         // We are on the renderer thread but outside any V8 execution.
         // Register globals synchronously so they are available before
         // any queued ExecuteJavascript IPC messages run their JS.
-        DoJavascriptBindingsForFrame(browser, frame, context, force);
+        DoJavascriptBindingsForFrameWithContext(browser, frame, context,
+                                                force);
     } else {
         // Already inside a V8 execution (nested pump); post a task.
         CefRefPtr<CefTaskRunner> taskRunner = context->GetTaskRunner();
@@ -529,26 +535,27 @@ void CefPythonApp::DoJavascriptBindingsForFrameIfReady(
             taskRunner->PostTask(
                 CefCreateClosureTask(
                     base::BindOnce(
-                        &CefPythonApp::DoJavascriptBindingsForFrame, this,
-                        browser, frame, context, force)));
+                        &CefPythonApp::DoJavascriptBindingsForFrameWithContext,
+                        this, browser, frame, context, force)));
         }
     }
 }
 
-void CefPythonApp::DoJavascriptBindingsForFrame(CefRefPtr<CefBrowser> browser,
+void CefPythonApp::DoJavascriptBindingsForFrameWithContext(
+                        CefRefPtr<CefBrowser> browser,
                         CefRefPtr<CefFrame> frame,
                         CefRefPtr<CefV8Context> context,
                         bool force) {
-    LOG(INFO) << "[renderer] in DoJavascriptBindingsForFrame()";
+    LOG(INFO) << "[renderer] in DoJavascriptBindingsForFrameWithContext()";
     CefRefPtr<CefDictionaryValue> jsBindings = GetJavascriptBindings(
             browser, frame, context);
     if (!jsBindings.get()) {
         // Bindings may not yet be set, it's okay.
-        LOG(INFO) << "[renderer] DoJavascriptBindingsForFrame():"
+        LOG(INFO) << "[renderer] DoJavascriptBindingsForFrameWithContext():"
                      " bindings not set yet";
         return;
     }
-    LOG(INFO) << "[renderer] DoJavascriptBindingsForFrame():"
+    LOG(INFO) << "[renderer] DoJavascriptBindingsForFrameWithContext():"
                  " bindings are set";
     if (!(jsBindings->HasKey("functions")
             && jsBindings->GetType("functions") == VTYPE_DICTIONARY
@@ -558,17 +565,17 @@ void CefPythonApp::DoJavascriptBindingsForFrame(CefRefPtr<CefBrowser> browser,
             && jsBindings->GetType("objects") == VTYPE_DICTIONARY
             && jsBindings->HasKey("bindToFrames")
             && jsBindings->GetType("bindToFrames") == VTYPE_BOOL)) {
-        LOG(ERROR) << "[renderer] DoJavascriptBindingsForFrame():"
+        LOG(ERROR) << "[renderer] DoJavascriptBindingsForFrameWithContext():"
                       " invalid data [1]";
         return;
     }
     CefString frameId = frame->GetIdentifier();
-    AppliedJavascriptBindingsMap::iterator applied =
+    FrameContextBindingsMap::iterator applied =
             appliedJavascriptBindings_.find(frameId);
     if (!force && applied != appliedJavascriptBindings_.end()
             && applied->second.first->IsSame(context)
             && applied->second.second->IsEqual(jsBindings)) {
-        LOG(INFO) << "[renderer] DoJavascriptBindingsForFrame():"
+        LOG(INFO) << "[renderer] DoJavascriptBindingsForFrameWithContext():"
                      " same bindings already set for this context";
         return;
     }
@@ -587,7 +594,7 @@ void CefPythonApp::DoJavascriptBindingsForFrame(CefRefPtr<CefBrowser> browser,
             // renderer process.
             // This message is logged in the tutorial.py example which
             // uses data uri created from html string.
-            LOG(INFO) << "[renderer] DoJavascriptBindingsForFrame():"
+            LOG(INFO) << "[renderer] DoJavascriptBindingsForFrameWithContext():"
                          " V8 context provided by CEF is invalid";
             return;
         }
@@ -604,7 +611,7 @@ void CefPythonApp::DoJavascriptBindingsForFrame(CefRefPtr<CefBrowser> browser,
     // | bool bindToFrames = jsBindings->GetBool("bindToFrames");
     if (!(functions->IsValid() && properties->IsValid()
             && objects->IsValid())) {
-        LOG(ERROR) << "[renderer] DoJavascriptBindingsForFrame():"
+        LOG(ERROR) << "[renderer] DoJavascriptBindingsForFrameWithContext():"
                       " invalid data [2]";
         if (didEnterContext)
             context->Exit();
@@ -616,7 +623,7 @@ void CefPythonApp::DoJavascriptBindingsForFrame(CefRefPtr<CefBrowser> browser,
     // FUNCTIONS.
     std::vector<CefString> functionsVector;
     if (!functions->GetKeys(functionsVector)) {
-        LOG(ERROR) << "[renderer] DoJavascriptBindingsForFrame():"
+        LOG(ERROR) << "[renderer] DoJavascriptBindingsForFrameWithContext():"
                       " functions->GetKeys() failed";
         if (didEnterContext)
             context->Exit();
@@ -635,7 +642,7 @@ void CefPythonApp::DoJavascriptBindingsForFrame(CefRefPtr<CefBrowser> browser,
             properties);
     std::vector<CefString> v8Keys;
     if (!v8Properties->GetKeys(v8Keys)) {
-        LOG(ERROR) << "[renderer] DoJavascriptBindingsForFrame():"
+        LOG(ERROR) << "[renderer] DoJavascriptBindingsForFrameWithContext():"
                       " v8Properties->GetKeys() failed";
         if (didEnterContext)
             context->Exit();
@@ -650,7 +657,7 @@ void CefPythonApp::DoJavascriptBindingsForFrame(CefRefPtr<CefBrowser> browser,
     // OBJECTS AND ITS METHODS.
     std::vector<CefString> objectsVector;
     if (!objects->GetKeys(objectsVector)) {
-        LOG(ERROR) << "[renderer] DoJavascriptBindingsForFrame():"
+        LOG(ERROR) << "[renderer] DoJavascriptBindingsForFrameWithContext():"
                       " objects->GetKeys() failed";
         if (didEnterContext)
             context->Exit();
@@ -663,7 +670,8 @@ void CefPythonApp::DoJavascriptBindingsForFrame(CefRefPtr<CefBrowser> browser,
         v8Window->SetValue(objectName, v8Object, V8_PROPERTY_ATTRIBUTE_NONE);
         // METHODS.
         if (!(objects->GetType(objectName) == VTYPE_DICTIONARY)) {
-            LOG(ERROR) << "[renderer] DoJavascriptBindingsForFrame():"
+            LOG(ERROR) << "[renderer]"
+                          " DoJavascriptBindingsForFrameWithContext():"
                           " objects->GetType() != VTYPE_DICTIONARY";
             if (didEnterContext)
                 context->Exit();
@@ -673,7 +681,8 @@ void CefPythonApp::DoJavascriptBindingsForFrame(CefRefPtr<CefBrowser> browser,
                 objects->GetDictionary(objectName);
         std::vector<CefString> methodsVector;
         if (!(methods->IsValid() && methods->GetKeys(methodsVector))) {
-            LOG(ERROR) << "[renderer] DoJavascriptBindingsForFrame():"
+            LOG(ERROR) << "[renderer]"
+                          " DoJavascriptBindingsForFrameWithContext():"
                           " methods->GetKeys() failed";
             if (didEnterContext)
                 context->Exit();

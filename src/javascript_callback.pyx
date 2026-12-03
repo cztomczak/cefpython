@@ -7,14 +7,14 @@ include "browser.pyx"
 
 cdef JavascriptCallback CreateJavascriptCallback(int callbackId,
         CefRefPtr[CefBrowser] cefBrowser, py_string frameId,
-        py_string mainFrameId, py_string functionName):
+        py_bool inMainFrameProcess, py_string functionName):
     Debug("Created javascript callback, callbackId=%s, functionName=%s" % \
             (callbackId, functionName))
     cdef JavascriptCallback jsCallback = JavascriptCallback()
     jsCallback.callbackId = callbackId
     cdef PyBrowser browser = GetPyBrowser(cefBrowser)
     jsCallback.frame = browser.GetFrameByIdentifier(frameId)
-    jsCallback.mainFrameId = mainFrameId
+    jsCallback.inMainFrameProcess = inMainFrameProcess
     jsCallback.functionName = functionName
 
     return jsCallback
@@ -24,16 +24,16 @@ cdef class JavascriptCallback:
     are destroyed. Always check frame/browser for None value."""
     cdef int callbackId
     cdef PyFrame frame
-    # The identifier of the main frame when the callback was created, if
-    # the main frame ran in the callback frame's renderer process, else
-    # empty.
-    cdef py_string mainFrameId
+    # Whether the callback's frame runs in the main frame's renderer
+    # process.
+    cdef py_bool inMainFrameProcess
     cdef py_string functionName
 
     def Call(self, *args):
         # Send process message "ExecuteJavascriptCallback".
         cdef CefRefPtr[CefBrowser] cefBrowser
         cdef CefRefPtr[CefFrame] cefMainFrame
+        cdef CefRefPtr[CefFrame] cefParent
         cdef PyFrame route
         cdef cpp_vector[CefString] frameIds
         cdef cpp_vector[CefString].iterator iterator
@@ -61,18 +61,31 @@ cdef class JavascriptCallback:
                 Debug("JavascriptCallback.Call(): the frame's page is not"
                       " the current page, callbackId = %s" % self.callbackId)
                 return
-            # Callback ids are unique only within a renderer process. A frame
-            # in the main frame's process is called through the main frame,
-            # like the bindings for that process are sent, so that a call
-            # after Rebind() sees them. Under site isolation a frame in
-            # another process is called through its own frame (Issue #468).
+            # Callback ids are unique only within a renderer process, so the
+            # message must reach the callback frame's process. Messages sent
+            # from one thread and delivered over the same frame's IPC
+            # connection arrive in send order; messages sent through
+            # different frames (the main frame and a subframe) may not. The
+            # bindings for the main frame's process are sent through the main
+            # frame, so a frame in that process is called through the main
+            # frame of its page too. A frame in another renderer process (site
+            # isolation) is called through its own frame (Issue #468).
+            # route only chooses the frame that sends the message;
+            # self.frame.GetIdentifier() associates Python callbacks in the
+            # arguments with the callback's frame.
             route = self.frame
-            if self.mainFrameId:
-                cefMainFrame = cefBrowser.get().GetMainFrame()
-                if cefMainFrame.get() != NULL:
-                    if CefToPyString(cefMainFrame.get().GetIdentifier()) \
-                            == self.mainFrameId:
-                        route = GetPyFrame(cefBrowser, cefMainFrame)
+            if self.inMainFrameProcess:
+                # The main frame of the callback's page, not the browser's
+                # current main frame, which can already belong to another page.
+                cefMainFrame = self.frame.cefFrame
+                while not cefMainFrame.get().IsMain():
+                    cefParent = cefMainFrame.get().GetParent()
+                    if cefParent.get() == NULL:
+                        Debug("JavascriptCallback.Call(): the frame was"
+                              " removed, callbackId = %s" % self.callbackId)
+                        return
+                    cefMainFrame = cefParent
+                route = GetPyFrame(cefBrowser, cefMainFrame)
             route.SendProcessMessage(
                     cef_types.PID_RENDERER,
                     self.frame.GetIdentifier(),

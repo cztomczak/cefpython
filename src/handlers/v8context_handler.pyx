@@ -48,8 +48,10 @@ cdef public void V8ContextHandler_OnContextCreated(
         # before the user callback, so that they reach the frame before any
         # ExecuteJavascript the user issues from OnContextCreated.
         if not pyFrame.IsMain():
-            SetFrameInMainFrameProcess(pyBrowser, pyFrame.GetIdentifier(),
-                                       inMainFrameProcess)
+            if inMainFrameProcess:
+                RemoveOutOfProcessFrame(pyBrowser, pyFrame.GetIdentifier())
+            else:
+                AddOutOfProcessFrame(pyBrowser, pyFrame.GetIdentifier())
         jsBindings = pyBrowser.GetJavascriptBindings()
         if jsBindings and (pyFrame.IsMain() or (jsBindings.GetBindToFrames()
                                                 and not inMainFrameProcess)):
@@ -92,7 +94,7 @@ cdef public void V8ContextHandler_OnContextReleased(
             clientCallback = pyBrowser.GetClientCallback("OnContextReleased")
             if clientCallback:
                 clientCallback(browser=pyBrowser, frame=pyFrame)
-        SetFrameInMainFrameProcess(pyBrowser, CefToPyString(frameId), True)
+        RemoveOutOfProcessFrame(pyBrowser, CefToPyString(frameId))
         RemovePyFrame(browserId, CefToPyString(frameId))
     except:
         (exc_type, exc_value, exc_trace) = sys.exc_info()

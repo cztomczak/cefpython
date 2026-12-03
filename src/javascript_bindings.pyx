@@ -4,22 +4,19 @@
 
 include "cefpython.pyx"
 
-cdef void SetFrameInMainFrameProcess(PyBrowser pyBrowser, str frameId,
-                                     py_bool inMainFrameProcess) except *:
-    # The subframes with a V8 context that run in another renderer process
-    # than the main frame (site isolation). Only these get the bindings
-    # through themselves. The OnContextReleased message of a frame that is
-    # destroyed (removed, navigated to another process) often doesn't
-    # arrive, so frames that no longer exist are dropped when one is added.
+cdef void AddOutOfProcessFrame(PyBrowser pyBrowser, str frameId) except *:
+    # The user data "__outOfProcessFrames" holds the subframes with a V8
+    # context that run in another renderer process than the main frame (site
+    # isolation). Only these get the bindings through themselves. The
+    # OnContextReleased message of a frame that is destroyed (removed,
+    # navigated to another process) often doesn't arrive, so frames that no
+    # longer exist are dropped when one is added.
     cdef CefRefPtr[CefBrowser] cefBrowser
     cdef CefRefPtr[CefFrame] cefFrame
     cdef set frames = pyBrowser.GetUserData("__outOfProcessFrames")
     if frames is None:
         frames = set()
         pyBrowser.SetUserData("__outOfProcessFrames", frames)
-    if inMainFrameProcess:
-        frames.discard(frameId)
-        return
     cefBrowser = pyBrowser.GetCefBrowser()
     for oldFrameId in list(frames):
         cefFrame = cefBrowser.get().GetFrameByIdentifier(
@@ -27,6 +24,11 @@ cdef void SetFrameInMainFrameProcess(PyBrowser pyBrowser, str frameId,
         if not cefFrame.get() or not cefFrame.get().IsValid():
             frames.discard(oldFrameId)
     frames.add(frameId)
+
+cdef void RemoveOutOfProcessFrame(PyBrowser pyBrowser, str frameId) except *:
+    cdef set frames = pyBrowser.GetUserData("__outOfProcessFrames")
+    if frames is not None:
+        frames.discard(frameId)
 
 cdef class JavascriptBindings:
     # By default binding only to top frame.

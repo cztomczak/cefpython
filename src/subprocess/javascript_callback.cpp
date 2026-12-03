@@ -28,20 +28,11 @@ CefString PutJavascriptCallback(
         CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Value> jsCallback) {
     // Returns a "####cefpython####" string followed by json encoded data.
     // {"what":"javascript-callback","callbackId":123,
-    //  "frameId":"123","mainFrameId":"456","functionName":"xx"}
-    // mainFrameId is empty when the main frame runs in another renderer
-    // process.
+    //  "frameId":"123","inMainFrameProcess":true,"functionName":"xx"}
     int callbackId = ++g_jsCallbackMaxId;
     CefString frameId = frame->GetIdentifier();
-    CefString mainFrameId;
-    CefRefPtr<CefBrowser> browser = frame->GetBrowser();
-    CefRefPtr<CefFrame> mainFrame;
-    if (browser.get()) {
-        mainFrame = browser->GetMainFrame();
-    }
-    if (mainFrame.get()) {
-        mainFrameId = mainFrame->GetIdentifier();
-    }
+    bool inMainFrameProcess = IsInMainFrameProcess(frame->GetBrowser(),
+                                                   frame);
     CefString functionName = jsCallback->GetFunctionName();
     std::string strCallbackId = "####cefpython####";
     strCallbackId.append("{");
@@ -49,9 +40,9 @@ CefString PutJavascriptCallback(
     strCallbackId.append("\"what\":\"javascript-callback\"");
     strCallbackId.append(",\"callbackId\":").append(AnyToString(callbackId));
     strCallbackId.append(",\"frameId\":\"").append(AnyToString(frameId));
-    strCallbackId.append("\",\"mainFrameId\":\"")
-            .append(AnyToString(mainFrameId));
-    strCallbackId.append("\",\"functionName\":\"").append(functionName) \
+    strCallbackId.append("\",\"inMainFrameProcess\":")
+            .append(inMainFrameProcess ? "true" : "false");
+    strCallbackId.append(",\"functionName\":\"").append(functionName) \
             .append("\"");
     strCallbackId.append("}");
     g_jsCallbackMap.insert(std::make_pair(
