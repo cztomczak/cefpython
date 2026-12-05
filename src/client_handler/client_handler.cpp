@@ -40,14 +40,16 @@ bool ClientHandler::OnProcessMessageReceived(
     LOG(INFO) << logMessage.c_str();
     if (messageName == "OnContextCreated") {
         CefRefPtr<CefListValue> arguments = message->GetArgumentList();
-        if (arguments->GetSize() == 1 && arguments->GetType(0) == VTYPE_STRING) {
+        if (arguments->GetSize() == 2 && arguments->GetType(0) == VTYPE_STRING
+                && arguments->GetType(1) == VTYPE_BOOL) {
            if (!frame.get()) {
                 // Frame was already destroyed while IPC messaging was
                 // executing. Issue #431. User callback will not be
                 // executed in such case.
                 return true;
             }
-            V8ContextHandler_OnContextCreated(browser, frame);
+            V8ContextHandler_OnContextCreated(browser, frame,
+                                              arguments->GetBool(1));
             return true;
         } else {
             LOG(ERROR) << "OnProcessMessageReceived():"
