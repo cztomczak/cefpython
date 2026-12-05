@@ -11,6 +11,8 @@ different sites. The same checks run in three test processes:
  - the site-per-process switch: the same, set explicitly,
  - the disable-site-isolation-trials switch: the iframe shares the main
    frame's renderer process.
+The first two run without Chromium's spare renderer process, see
+NO_SPARE_RENDERER.
 
 Checked:
  1. With bindToFrames=True the cross-site iframe gets the bindings, and runs
@@ -36,6 +38,7 @@ from cefpython3 import cefpython as cef
 
 import http.server
 import os
+import socketserver
 import sys
 import threading
 
@@ -88,6 +91,15 @@ start();
 
 class PageServer(http.server.ThreadingHTTPServer):
     daemon_threads = True
+
+    def server_bind(self):
+        # HTTPServer.server_bind() sets server_name with socket.getfqdn(), a
+        # reverse lookup of the address. On the GitHub Actions macOS runners
+        # that lookup takes about 35 seconds, see
+        # https://github.com/actions/runner-images/issues/14409. Only CGI
+        # uses server_name, so bind without the lookup.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
     def __init__(self):
         super(PageServer, self).__init__(("127.0.0.1", 0), PageHandler)
@@ -148,6 +160,10 @@ class JavascriptBindingsChecks(object):
             "log_severity": cef.LOGSEVERITY_ERROR,
             "log_file": "",
             "root_cache_path": ROOT_CACHE_PATH,
+            # cefpython picks a random remote debugging port from the range
+            # the OS also uses for the server's port. If they match, DevTools
+            # listens on [::1] and gets the iframe's request for localhost.
+            "remote_debugging_port": -1,
         }
         cef.Initialize(settings, switches=self.SWITCHES)
 
@@ -264,16 +280,30 @@ class JavascriptBindingsChecks(object):
         show_test_summary(__file__)
 
 
+# Chromium starts a spare renderer process ahead of time and gives it to the
+# next site that needs a new process, here the cross-site iframe. In CEF 147
+# a new frame in a renderer process that already runs may ask the browser
+# process for its browser before the frame is registered there. The request
+# then times out ("Timeout of new browser info response" in the log) and the
+# iframe gets no browser, so no bindings and no V8 context callbacks. See
+# https://github.com/chromiumembedded/cef/issues/4348, fixed in CEF 156.
+# Without the spare process the iframe's renderer process starts after the
+# browser process created the frame. Remove this after updating to CEF 156
+# or newer.
+NO_SPARE_RENDERER = {"disable-features": "SpareRendererForSitePerProcess"}
+
+
 class JavascriptBindingsDefaultTest_IsolatedTest(JavascriptBindingsChecks,
                                                  unittest.TestCase):
     # Site isolation is the default on desktop platforms.
-    SWITCHES = {}
+    SWITCHES = dict(NO_SPARE_RENDERER)
     SEPARATE_PROCESS = True
 
 
 class JavascriptBindingsSitePerProcessTest_IsolatedTest(
         JavascriptBindingsChecks, unittest.TestCase):
-    SWITCHES = {"site-per-process": ""}
+    SWITCHES = dict(NO_SPARE_RENDERER)
+    SWITCHES["site-per-process"] = ""
     SEPARATE_PROCESS = True
 
 
