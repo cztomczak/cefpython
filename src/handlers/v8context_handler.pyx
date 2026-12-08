@@ -40,18 +40,17 @@ cdef public void V8ContextHandler_OnContextCreated(
         # each new V8 context (page load, navigation, cross-origin navigation
         # under site isolation); a fresh context has none of the previously
         # injected globals, so they must be resent or bindings would be lost
-        # after navigation. Sent through the frame of the new context, for
-        # the main frame and for a subframe that runs in another renderer
-        # process than the main frame (a cross-site frame under site
-        # isolation, Issue #468); a subframe in the main frame's process
-        # gets them from that process when its context is created. Sent
-        # before the user callback, so that they reach the frame before any
-        # ExecuteJavascript the user issues from OnContextCreated.
-        if not pyFrame.IsMain():
-            if inMainFrameProcess:
-                RemoveOutOfProcessFrame(pyBrowser, pyFrame.GetIdentifier())
-            else:
-                AddOutOfProcessFrame(pyBrowser, pyFrame.GetIdentifier())
+        # after navigation. When resending, do this before the user callback
+        # so that the bindings message precedes any ExecuteJavascript the
+        # user sends on this frame's IPC channel from OnContextCreated.
+        # A subframe that runs in another renderer process than the main
+        # frame (a cross-site frame under site isolation, Issue #468) is
+        # remembered for Rebind(), and with bindToFrames it gets the
+        # bindings through itself. With bindToFrames a subframe in the main
+        # frame's process uses the bindings that the main frame's message
+        # set in that process.
+        if not pyFrame.IsMain() and not inMainFrameProcess:
+            AddOutOfProcessFrame(pyBrowser, pyFrame.GetIdentifier())
         jsBindings = pyBrowser.GetJavascriptBindings()
         if jsBindings and (pyFrame.IsMain() or (jsBindings.GetBindToFrames()
                                                 and not inMainFrameProcess)):
