@@ -14,6 +14,7 @@ Table of contents:
 * [Touch and multi-touch support](#touch-and-multi-touch-support)
 * [Black or white browser screen](#black-or-white-browser-screen)
 * ["kTransientFailure: Failed to send GpuControl.CreateCommandBuffer" on Linux](#ktransientfailure-failed-to-send-gpucontrolcreatecommandbuffer-on-linux)
+* ["Timeout of new browser info response": no bindings in a cross-site iframe](#timeout-of-new-browser-info-response-no-bindings-in-a-cross-site-iframe)
 * [Python crashes with "Segmentation fault" - how to debug?](#python-crashes-with-segmentation-fault---how-to-debug)
 * [High DPI support on Windows](#high-dpi-support-on-windows)
 * [Windows XP support](#windows-xp-support)
@@ -291,6 +292,32 @@ compositor retries automatically; pages still render and
 `OnContextInitialized` still fires. The `kTransientFailure` label is
 Chromium's own classification — Chromium expects callers to retry, and
 they do.
+
+
+## "Timeout of new browser info response": no bindings in a cross-site iframe
+
+With CEF 147 a cross-site iframe sometimes gets no Javascript bindings,
+and this error is logged:
+
+```
+[ERROR:cef/libcef/browser/browser_info_manager.cc:858] Timeout of new browser info response for frame 7-1E0F0FA2F96834D5873724F22EF3A3F6 (has_rfh=1)
+```
+
+This is a CEF bug, fixed in CEF 156, see [CEF Issue #4348](https://github.com/chromiumembedded/cef/issues/4348).
+When the iframe gets a renderer process that Chromium started ahead of
+time (a spare process), CEF may create no browser for it in that
+process, so V8ContextHandler, JavascriptBindings and JavascriptCallback
+do not work in the iframe.
+
+Until CEF Python uses CEF 156 or newer, these
+[command line switches](../api/CommandLineSwitches.md) avoid it:
+
+1. `disable-features=SpareRendererForSitePerProcess` disables the spare
+   renderer process. Site isolation still works.
+   [javascript_bindings_test.py](../unittests/javascript_bindings_test.py)
+   uses this switch.
+2. As a last resort, `disable-site-isolation-trials` disables site
+   isolation, which weakens security.
 
 
 ## Python crashes with "Segmentation fault" - how to debug?

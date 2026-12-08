@@ -34,7 +34,8 @@ cdef object CheckForCefPythonMessageHash(CefRefPtr[CefBrowser] cefBrowser,
                 and message["what"] == "javascript-callback":
             jsCallback = CreateJavascriptCallback(
                     message["callbackId"], cefBrowser,
-                    message["frameId"], message["functionName"])
+                    message["frameId"], message["inMainFrameProcess"],
+                    message["functionName"])
             return jsCallback
     return pyString
 

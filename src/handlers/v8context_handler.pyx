@@ -15,7 +15,8 @@ from libc.stdint cimport int64_t
 
 cdef public void V8ContextHandler_OnContextCreated(
         CefRefPtr[CefBrowser] cefBrowser,
-        CefRefPtr[CefFrame] cefFrame
+        CefRefPtr[CefFrame] cefFrame,
+        cpp_bool inMainFrameProcess
         ) noexcept with gil:
     cdef PyBrowser pyBrowser
     cdef PyFrame pyFrame
@@ -39,14 +40,21 @@ cdef public void V8ContextHandler_OnContextCreated(
         # each new V8 context (page load, navigation, cross-origin navigation
         # under site isolation); a fresh context has none of the previously
         # injected globals, so they must be resent or bindings would be lost
-        # after navigation. Do this before the user callback so that any
-        # ExecuteJavascript the user issues from OnContextCreated finds its
-        # globals already registered when it reaches the renderer (both travel
-        # the same IPC channel).
-        if pyFrame.IsMain():
-            jsBindings = pyBrowser.GetJavascriptBindings()
-            if jsBindings:
-                jsBindings.RebindBrowser(pyBrowser)
+        # after navigation. When resending, do this before the user callback
+        # so that the bindings message precedes any ExecuteJavascript the
+        # user sends on this frame's IPC channel from OnContextCreated.
+        # A subframe that runs in another renderer process than the main
+        # frame (a cross-site frame under site isolation, Issue #468) is
+        # remembered for Rebind(), and with bindToFrames it gets the
+        # bindings through itself. With bindToFrames a subframe in the main
+        # frame's process uses the bindings that the main frame's message
+        # set in that process.
+        if not pyFrame.IsMain() and not inMainFrameProcess:
+            AddOutOfProcessFrame(pyBrowser, pyFrame.GetIdentifier())
+        jsBindings = pyBrowser.GetJavascriptBindings()
+        if jsBindings and (pyFrame.IsMain() or (jsBindings.GetBindToFrames()
+                                                and not inMainFrameProcess)):
+            jsBindings.SendBindings(cefBrowser, cefFrame)
         # User defined callback
         clientCallback = pyBrowser.GetClientCallback("OnContextCreated")
         if clientCallback:
@@ -85,6 +93,7 @@ cdef public void V8ContextHandler_OnContextReleased(
             clientCallback = pyBrowser.GetClientCallback("OnContextReleased")
             if clientCallback:
                 clientCallback(browser=pyBrowser, frame=pyFrame)
+        RemoveOutOfProcessFrame(pyBrowser, CefToPyString(frameId))
         RemovePyFrame(browserId, CefToPyString(frameId))
     except:
         (exc_type, exc_value, exc_trace) = sys.exc_info()
