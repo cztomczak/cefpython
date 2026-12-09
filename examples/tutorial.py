@@ -6,6 +6,10 @@ import base64
 import platform
 import sys
 
+# Set in OnBeforeClose. A delayed task that was already posted can still
+# run after the browser is closed, and the browser can't be used then.
+browser_closed = False
+
 # HTML code. Browser will navigate to a Data uri created
 # from this html code.
 HTML_code = """
@@ -118,7 +122,7 @@ def set_global_handler():
 
 
 def set_client_handlers(browser):
-    client_handlers = [LoadHandler(), DisplayHandler()]
+    client_handlers = [LoadHandler(), DisplayHandler(), LifespanHandler()]
     for handler in client_handlers:
         browser.SetClientHandler(handler)
 
@@ -136,6 +140,8 @@ def set_javascript_bindings(browser):
 
 
 def js_print(browser, lang, event, msg):
+    if browser_closed:
+        return
     # Execute Javascript function "js_print"
     browser.ExecuteFunction("js_print", lang, event, msg)
 
@@ -147,6 +153,13 @@ class GlobalHandler(object):
         args = [browser, "Python", "OnAfterCreated",
                 "(Delayed) Browser id="+str(browser.GetIdentifier())]
         cef.PostDelayedTask(cef.TID_UI, 500, js_print, *args)
+
+
+class LifespanHandler(object):
+    def OnBeforeClose(self, browser, **_):
+        """Called just before the browser is destroyed."""
+        global browser_closed
+        browser_closed = True
 
 
 class LoadHandler(object):
