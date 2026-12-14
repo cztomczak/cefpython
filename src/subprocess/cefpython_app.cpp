@@ -48,7 +48,7 @@ bool IsInMainFrameProcess(CefRefPtr<CefBrowser> browser,
     // CefBrowser::GetMainFrame(): "In the renderer process this will return
     // NULL if the main frame is hosted in a different renderer process (e.g.
     // for cross-origin sub-frames)." Re-check this on CEF upgrades.
-    return browser.get() && browser->GetMainFrame().get() != nullptr;
+    return browser->GetMainFrame().get() != nullptr;
 }
 
 CefPythonApp::CefPythonApp() {
@@ -300,7 +300,7 @@ bool CefPythonApp::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
             // Is it necessary to make a copy? It won't harm.
             CefRefPtr<CefDictionaryValue> jsBindings =
                     args->GetDictionary(0)->Copy(false);
-            if (!frame.get() || frame->IsMain()) {
+            if (frame->IsMain()) {
                 SetJavascriptBindings(browser, jsBindings);
                 DoJavascriptBindingsForBrowser(browser, args->GetBool(1));
             } else if (!IsInMainFrameProcess(browser, frame)) {

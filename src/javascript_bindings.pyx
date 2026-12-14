@@ -122,20 +122,21 @@ cdef class JavascriptBindings:
         cdef cpp_vector[CefString] frameIds
         cdef cpp_vector[CefString].iterator iterator
         cdef set outOfProcessFrames = \
-                pyBrowser.GetUserData("__outOfProcessFrames") or set()
+                pyBrowser.GetUserData("__outOfProcessFrames")
         self.SendBindings(cefBrowser, cefBrowser.get().GetMainFrame(), force)
-        # Also through every subframe that runs in another renderer process
-        # than the main frame (site isolation), which gets the bindings only
-        # through the frame itself (Issue #468).
-        cefBrowser.get().GetFrameIdentifiers(frameIds)
-        iterator = frameIds.begin()
-        while iterator != frameIds.end():
-            if CefToPyString(deref(iterator)) in outOfProcessFrames:
-                cefFrame = cefBrowser.get().GetFrameByIdentifier(
-                        deref(iterator))
-                if cefFrame.get() and not cefFrame.get().IsMain():
+        if outOfProcessFrames:
+            # A subframe in another renderer process gets the bindings only
+            # through itself (Issue #468). Walk GetFrameIdentifiers(): as of
+            # CEF 147 it skips the frames of a page in the back/forward cache,
+            # which GetFrameByIdentifier() would still return.
+            cefBrowser.get().GetFrameIdentifiers(frameIds)
+            iterator = frameIds.begin()
+            while iterator != frameIds.end():
+                if CefToPyString(deref(iterator)) in outOfProcessFrames:
+                    cefFrame = cefBrowser.get().GetFrameByIdentifier(
+                            deref(iterator))
                     self.SendBindings(cefBrowser, cefFrame, force)
-            preinc(iterator)
+                preinc(iterator)
 
     cdef py_void SendBindings(self, CefRefPtr[CefBrowser] cefBrowser,
                               CefRefPtr[CefFrame] cefFrame,
