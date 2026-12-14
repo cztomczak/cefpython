@@ -295,7 +295,7 @@ source code:
 set_client_handlers(browser)
 ...
 def set_client_handlers(browser):
-    client_handlers = [LoadHandler(), DisplayHandler()]
+    client_handlers = [LoadHandler(), DisplayHandler(), LifespanHandler()]
     for handler in client_handlers:
         browser.SetClientHandler(handler)
 ...
