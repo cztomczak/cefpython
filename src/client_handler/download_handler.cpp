@@ -19,6 +19,8 @@ bool DownloadHandler::OnBeforeDownload(
         msg.append(suggested_name.ToString().c_str());
         LOG(INFO) << msg.c_str();
         callback->Continue(suggested_name, true);
+        // CEF requires true when the callback is executed
+        return true;
     } else {
         LOG(INFO) << "Tried to download file,"
                      " but downloads are disabled";
