@@ -100,6 +100,7 @@ cdef extern from "include/cef_browser.h":
         CefRefPtr[CefFrame] GetFocusedFrame()
         CefRefPtr[CefFrame] GetFrameByName(CefString& name)
         CefRefPtr[CefFrame] GetFrameByIdentifier(CefString& identifier)
+        void GetFrameIdentifiers(cpp_vector[CefString]& identifiers)
         void GetFrameNames(cpp_vector[CefString]& names)
         CefRefPtr[CefFrame] GetMainFrame()
         void GoBack()

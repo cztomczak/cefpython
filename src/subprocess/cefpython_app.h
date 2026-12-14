@@ -13,16 +13,31 @@
 // operating systems, use LOG(INFO) macro instead, it will write
 // the message to the "debug.log" file.
 
+// Whether |frame| runs in the renderer process that hosts the main frame
+// of |browser|. Call it in the renderer process only.
+bool IsInMainFrameProcess(CefRefPtr<CefBrowser> browser,
+                          CefRefPtr<CefFrame> frame);
+
 class CefPythonApp :
         public CefApp,
         public CefBrowserProcessHandler,
         public CefRenderProcessHandler {
  protected:
-  std::map<int, CefRefPtr<CefDictionaryValue> > javascriptBindings_;
+  // Key: frame identifier. A V8 context of the frame and bindings for it.
   typedef std::map<CefString, std::pair<CefRefPtr<CefV8Context>,
                    CefRefPtr<CefDictionaryValue> > >
-                   AppliedJavascriptBindingsMap;
-  AppliedJavascriptBindingsMap appliedJavascriptBindings_;
+                   FrameContextBindingsMap;
+  // Key: browser identifier. The bindings sent through the main frame. The
+  // frames in the main frame's renderer process use them.
+  std::map<int, CefRefPtr<CefDictionaryValue> > javascriptBindings_;
+  // The bindings sent through a subframe that runs in another renderer
+  // process than the main frame (site isolation), for the V8 context they
+  // were sent for. Without bindToFrames they are empty and never set in V8;
+  // BindedFunctionExists() checks calls against them.
+  FrameContextBindingsMap outOfProcessFrameBindings_;
+  // The bindings already set in a frame's V8 context, in any frame, so that
+  // the same bindings are not set again unless forced (Rebind()).
+  FrameContextBindingsMap appliedJavascriptBindings_;
   std::map<int, int> browserViewCount_;
 
  public:
@@ -107,16 +122,33 @@ class CefPythonApp :
                                     CefRefPtr<CefDictionaryValue> data);
   CefRefPtr<CefDictionaryValue> GetJavascriptBindings(
                                     CefRefPtr<CefBrowser> browser);
+  // The bindings for |context| of |frame|: those sent through the main
+  // frame when the main frame runs in this renderer process, otherwise
+  // those sent through |frame| for |context|.
+  CefRefPtr<CefDictionaryValue> GetJavascriptBindings(
+                                    CefRefPtr<CefBrowser> browser,
+                                    CefRefPtr<CefFrame> frame,
+                                    CefRefPtr<CefV8Context> context);
 
   void RemoveJavascriptBindings(CefRefPtr<CefBrowser> browser);
 
   bool BindedFunctionExists(CefRefPtr<CefBrowser> browser,
+                                    CefRefPtr<CefFrame> frame,
+                                    CefRefPtr<CefV8Context> context,
                                     const CefString& funcName);
 
   void DoJavascriptBindingsForBrowser(CefRefPtr<CefBrowser> browser,
                                       bool force);
 
+  // Binds |frame| if it has a V8 context, in a posted task when called
+  // inside V8. Otherwise the bindings are applied when its context is
+  // created.
   void DoJavascriptBindingsForFrame(CefRefPtr<CefBrowser> browser,
+                                    CefRefPtr<CefFrame> frame,
+                                    bool force);
+
+  void DoJavascriptBindingsForFrameWithContext(
+                                    CefRefPtr<CefBrowser> browser,
                                     CefRefPtr<CefFrame> frame,
                                     CefRefPtr<CefV8Context> context,
                                     bool force);

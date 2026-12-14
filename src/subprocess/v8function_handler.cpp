@@ -40,7 +40,7 @@ bool V8FunctionHandler::Execute(const CefString& functionName,
                      " js binding";
         if (!(cefPythonApp_.get() \
                 && cefPythonApp_->BindedFunctionExists( \
-                        browser, functionName))) {
+                        browser, frame, context, functionName))) {
             exception = std::string("[CEF Python] " \
                     "V8FunctionHandler::Execute() FAILED: " \
                     "function does not exist: ").append(functionName) \

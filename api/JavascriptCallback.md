@@ -31,7 +31,12 @@ Table of contents:
 | __Return__ | void |
 
 Call the javascript callback function. Pass arguments optionally. Does nothing
-if the callback's frame is no longer valid (see Frame.IsValid).
+if the callback's frame is no longer valid (see Frame.IsValid) or if the
+frame's page is not the current page (for example, a page stored in the
+back/forward cache). Because the call is sent asynchronously via IPC, execution
+is also not guaranteed if the frame or its V8 context is destroyed before the
+message is processed; if you need confirmation that the callback ran, pass a
+Python callback as an argument.
 
 For a list of allowed types for `mixed` see JavascriptBindings.[IsValueAllowed()](JavascriptBindings.md#isvalueallowed).
 
