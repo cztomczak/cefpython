@@ -9,7 +9,6 @@ import platform
 import re
 import traceback
 import time
-import codecs
 
 
 def ExceptHook(exc_type, exc_value, exc_trace):
@@ -26,7 +25,7 @@ def ExceptHook(exc_type, exc_value, exc_trace):
     if type(msg) == bytes:
         msg = msg.decode(encoding=encoding, errors="replace")
     try:
-        with codecs.open(error_file, mode="a", encoding=encoding) as fp:
+        with open(error_file, mode="a", encoding=encoding, newline="") as fp:
             fp.write("\n[%s] %s\n" % (
                     time.strftime("%Y-%m-%d %H:%M:%S"), msg))
     except:
