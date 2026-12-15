@@ -101,12 +101,6 @@ class OsrTest_IsolatedTest(unittest.TestCase):
             # On Linux you get a lot of "X error received" messages
             # from Chromium's "x11_util.cc", so do not show them.
             settings["log_severity"] = cef.LOGSEVERITY_WARNING
-        if "--debug" in sys.argv:
-            settings["debug"] = True
-            settings["log_severity"] = cef.LOGSEVERITY_INFO
-        if "--debug-warning" in sys.argv:
-            settings["debug"] = True
-            settings["log_severity"] = cef.LOGSEVERITY_WARNING
 
         switches = {
             # GPU acceleration is not supported in OSR mode, so must disable

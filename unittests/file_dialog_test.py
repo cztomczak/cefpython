@@ -95,9 +95,6 @@ class FileDialogTest_IsolatedTest(unittest.TestCase):
             "windowless_rendering_enabled": True,
             "root_cache_path": ROOT_CACHE_PATH,
         }
-        if "--debug" in sys.argv:
-            settings["debug"] = True
-            settings["log_severity"] = cef.LOGSEVERITY_INFO
         switches = {
             "disable-gpu": "",
             "disable-gpu-compositing": "",

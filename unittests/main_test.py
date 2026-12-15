@@ -162,12 +162,7 @@ class MainTest_IsolatedTest(unittest.TestCase):
             # On Linux you get a lot of "X error received" messages
             # from Chromium's "x11_util.cc", so do not show them.
             settings["log_severity"] = cef.LOGSEVERITY_WARNING
-        if "--debug" in sys.argv:
-            settings["debug"] = True
-            settings["log_severity"] = cef.LOGSEVERITY_INFO
-        if "--debug-warning" in sys.argv:
-            settings["debug"] = True
-            settings["log_severity"] = cef.LOGSEVERITY_WARNING
+
         # The popup sub-test opens a window via window.open() during page
         # load, i.e. without a user gesture, which Chrome blocks by default.
         # This is a functional requirement of the test itself (not a CI
