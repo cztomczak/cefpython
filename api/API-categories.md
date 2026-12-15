@@ -37,6 +37,7 @@
 ### Client handlers (interfaces)
 
  * [AccessibilityHandler](AccessibilityHandler.md#accessibilityhandler-interface)
+ * [DialogHandler](DialogHandler.md#dialoghandler-interface)
  * [DisplayHandler](DisplayHandler.md#displayhandler-interface)
  * [DownloadHandler](DownloadHandler.md#downloadhandler)
  * [FocusHandler](FocusHandler.md#focushandler-interface)
