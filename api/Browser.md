@@ -65,6 +65,7 @@ Table of contents:
   * [NotifyScreenInfoChanged](#notifyscreeninfochanged)
   * [ParentWindowWillClose](#parentwindowwillclose)
   * [Print](#print)
+  * [PrintToPDF](#printtopdf)
   * [Reload](#reload)
   * [ReloadIgnoreCache](#reloadignorecache)
   * [ReplaceMisspelling](#replacemisspelling)
@@ -655,6 +656,43 @@ This method does nothing. Kept for BC.
 | __Return__ | void |
 
 Print the current browser contents.
+
+
+### PrintToPDF
+
+| Parameter | Type |
+| --- | --- |
+| path | string or os.PathLike |
+| settings (optional) | [PdfPrintSettings](PdfPrintSettings.md) |
+| callback (optional) | func |
+| __Return__ | void |
+
+Print the current browser contents to the PDF file specified by `path`.
+An existing file is overwritten. The caller is responsible for deleting the
+file when done.
+
+`settings` is a dictionary of [PDF print settings](PdfPrintSettings.md),
+the defaults are used when it is None or empty.
+
+The `callback` is called on the UI thread when printing has finished, as
+`callback(path=path, ok=ok)` with `path` being a string and `ok` a bool.
+`ok` is False if printing or writing the file failed, for example when a setting is
+out of range or the directory of `path` does not exist. `path` is then the
+output path, or an empty string if printing failed before the file was
+written. The callback may be called before PrintToPDF returns. An exception
+raised by the callback is passed to sys.excepthook.
+
+This method can be called on any thread. An invalid `path`, `settings` or
+`callback` raises TypeError or ValueError, before anything is printed.
+
+Example:
+
+```python
+def on_pdf_printed(path, ok):
+    print("PDF saved" if ok else "Printing failed", path)
+
+browser.PrintToPDF("/tmp/page.pdf", {"landscape": True}, on_pdf_printed)
+```
 
 
 ### Reload
