@@ -538,6 +538,30 @@ cdef class PyBrowser:
     cpdef py_void Print(self):
         self.GetCefBrowserHost().get().Print()
 
+    cpdef py_void PrintToPDF(self, py_string path, dict settings=None,
+                             object callback=None):
+        cdef CefRefPtr[CefBrowserHost] cefBrowserHost = (
+                self.GetCefBrowserHost())
+        cdef CefPdfPrintSettings cefSettings
+        cdef CefString cefPath
+        if isinstance(path, os.PathLike):
+            path = os.fspath(path)
+        if not isinstance(path, str):
+            raise TypeError("Browser.PrintToPDF() failed: path must be str"
+                            " or os.PathLike")
+        if not path:
+            raise ValueError("Browser.PrintToPDF() failed: path is empty")
+        if callback is not None and not callable(callback):
+            raise TypeError("Browser.PrintToPDF() failed: callback must be"
+                            " callable")
+        PyToCefString(path, cefPath)
+        if settings:
+            SetPdfPrintSettings(settings, &cefSettings)
+        # CEF dereferences the callback when printing fails, so it must not
+        # be null even when there is no Python callback.
+        cefBrowserHost.get().PrintToPDF(cefPath, cefSettings,
+                                        CreatePdfPrintCallback(callback))
+
     cpdef py_void Reload(self):
         self.GetCefBrowser().get().Reload()
 

@@ -240,6 +240,7 @@ cdef extern from *:
 # noinspection PyUnresolvedReferences
 from cef_types cimport (
     CefSettings, CefBrowserSettings, CefRect, CefSize, CefPoint,
+    CefPdfPrintSettings,
     CefKeyEvent, CefMouseEvent, CefScreenInfo,
     PathKey, PK_DIR_EXE, PK_DIR_MODULE,
     cef_log_severity_t,
@@ -269,6 +270,7 @@ from cef_string_visitor cimport *
 cimport cef_cookie_manager_namespace
 from cookie_visitor cimport *
 from string_visitor cimport *
+from pdf_print_callback cimport *
 from cef_callback cimport *
 from cef_response cimport *
 from cef_resource_handler cimport *
@@ -348,6 +350,7 @@ include "python_callback.pyx"
 include "request.pyx"
 include "cookie.pyx"
 include "string_visitor.pyx"
+include "pdf_print.pyx"
 include "network_error.pyx"
 include "paint_buffer.pyx"
 include "callback.pyx"
