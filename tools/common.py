@@ -83,21 +83,6 @@ PYPI_POSTFIX2_ARCH = dict(
     MAC={"64bit": "x86_64"},
 )
 
-# Python version eg. 27
-PYVERSION = str(sys.version_info[0])+str(sys.version_info[1])
-
-# Module extension
-if WINDOWS:
-    MODULE_EXT = "pyd"
-else:
-    MODULE_EXT = "so"
-
-# CEF Python module name
-MODULE_NAME_TEMPLATE = "cefpython_py{pyversion}.{ext}"
-MODULE_NAME_TEMPLATE_NOEXT = "cefpython_py{pyversion}"
-MODULE_NAME = MODULE_NAME_TEMPLATE.format(pyversion=PYVERSION, ext=MODULE_EXT)
-MODULE_NAME_NOEXT = MODULE_NAME_TEMPLATE_NOEXT.format(pyversion=PYVERSION)
-
 # App and Executable extensions
 if WINDOWS:
     APP_EXT = ".exe"
@@ -133,7 +118,6 @@ DOCS_DIR = os.path.join(ROOT_DIR, "docs")
 
 # Build directories
 BUILD_DIR = os.path.join(ROOT_DIR, "build")
-BUILD_CEFPYTHON = os.path.join(BUILD_DIR, "build_cefpython")
 
 # May be auto-overwritten through detect_cef_binaries_libraries_dir()
 CEF_BINARIES_LIBRARIES = os.path.join(BUILD_DIR, "cef_"+OS_POSTFIX2)
@@ -143,20 +127,6 @@ CEFPYTHON_BINARY = "CEFPYTHON_BINARY_NOTSET"
 
 # Distrib directory
 DISTRIB_DIR = os.path.join(BUILD_DIR, "DISTRIB_NOTSET")
-
-# Build C++ projects directories
-BUILD_CEFPYTHON_APP = os.path.join(BUILD_CEFPYTHON,
-                                   "cefpython_app_py{pyver}_{os}"
-                                   .format(pyver=PYVERSION, os=OS_POSTFIX2))
-BUILD_CLIENT_HANDLER = os.path.join(BUILD_CEFPYTHON,
-                                    "client_handler_py{pyver}_{os}"
-                                    .format(pyver=PYVERSION, os=OS_POSTFIX2))
-BUILD_CPP_UTILS = os.path.join(BUILD_CEFPYTHON,
-                               "cpp_utils_py{pyver}_{os}"
-                               .format(pyver=PYVERSION, os=OS_POSTFIX2))
-BUILD_SUBPROCESS = os.path.join(BUILD_CEFPYTHON,
-                                "subprocess_py{pyver}_{os}"
-                                .format(pyver=PYVERSION, os=OS_POSTFIX2))
 # -- end build directories
 
 EXAMPLES_DIR = os.path.join(ROOT_DIR, "examples")
@@ -190,25 +160,6 @@ shutil.rmtree(os.path.join(SNIPPETS_DIR, "webrtc_event_logs"),
               ignore_errors=True)
 shutil.rmtree(os.path.join(SNIPPETS_DIR, "webcache"),
               ignore_errors=True)
-
-
-# cefpython API header file and a fixed copy of it
-CEFPYTHON_API_HFILE = os.path.join(BUILD_CEFPYTHON,
-                                   "cefpython_py{pyver}.h"
-                                   .format(pyver=PYVERSION))
-CEFPYTHON_API_HFILE_FIXED = os.path.join(BUILD_CEFPYTHON,
-                                         "cefpython_py{pyver}_fixed.h"
-                                         .format(pyver=PYVERSION))
-
-# Result libraries paths
-CEFPYTHON_APP_LIB = os.path.join(BUILD_CEFPYTHON_APP,
-                                 "cefpython_app" + LIB_EXT)
-CLIENT_HANDLER_LIB = os.path.join(BUILD_CLIENT_HANDLER,
-                                  "client_handler" + LIB_EXT)
-CPP_UTILS_LIB = os.path.join(BUILD_CPP_UTILS,
-                             "cpp_utils" + LIB_EXT)
-SUBPROCESS_EXE = os.path.join(BUILD_SUBPROCESS,
-                              "subprocess" + EXECUTABLE_EXT)
 
 # These Visual Studio constants are used by automate.py tool
 # to build upstream C++ projects. CEF Python C++ code is built

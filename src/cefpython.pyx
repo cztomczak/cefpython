@@ -163,7 +163,7 @@ ctypedef object py_void
 # noinspection PyUnresolvedReferences
 from cpython cimport PyLong_FromVoidPtr
 # noinspection PyUnresolvedReferences
-from cpython.bytes cimport PyBytes_FromStringAndSize, PyBytes_AS_STRING
+from cpython.bytes cimport PyBytes_FromStringAndSize, PyBytes_AsString
 # noinspection PyUnresolvedReferences
 from cpython.pyport cimport PY_SSIZE_T_MAX
 # noinspection PyUnresolvedReferences

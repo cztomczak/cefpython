@@ -59,10 +59,6 @@ jobs:
     needs: download-cef
     runs-on: windows-2022
     timeout-minutes: 75
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
 
     steps:
       - name: Checkout
@@ -73,7 +69,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: "3.12"
 
       - name: Restore CEF cache
         uses: actions/cache/restore@v5
@@ -104,62 +100,28 @@ jobs:
             python tools/build.py --wheel
           }
 
-      - name: Upload per-Python wheel
+      - name: Audit abi3 wheel
+        run: |
+          python -m pip install abi3audit==0.0.26
+          python -m abi3audit --strict (Get-ChildItem build/dist/*.whl).FullName
+
+      - name: Upload wheel for the test jobs
         uses: actions/upload-artifact@v7
         with:
-          name: wheel-py${{ matrix.python-version }}
+          name: wheel
           path: build/dist/*.whl
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
 
-  merge:
-    needs: build
-    # Merging is plain zip handling, so it runs on Linux.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    outputs:
-      pythons: ${{ steps.merge.outputs.pythons }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-
-      - name: Set up Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-
-      - name: Download per-Python wheels
-        uses: actions/download-artifact@v8
-        with:
-          pattern: wheel-py*
-          merge-multiple: true
-          path: build/py_wheels
-
-      - name: Merge wheels
-        id: merge
-        run: |
-          python tools/merge_wheels.py --out-dir build/dist build/py_wheels/*.whl
-          # The test jobs run exactly the Python versions in the merged wheel
-          tags=$(basename build/dist/*.whl | cut -d- -f3)
-          python -c 'import json, sys; print("pythons=" + json.dumps([t[2] + "." + t[3:] for t in sys.argv[1].split(".")]))' "$tags" >> "$GITHUB_OUTPUT"
-
-      - name: Upload merged wheel for the test jobs
-        uses: actions/upload-artifact@v7
-        with:
-          name: merged-wheel
-          path: build/dist/*.whl
-          retention-days: 1
-          compression-level: 0
-
   test:
-    needs: merge
+    needs: build
     runs-on: windows-2022
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        python-version: ${{ fromJSON(needs.merge.outputs.pythons) }}
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
 
     steps:
       - name: Checkout
@@ -170,35 +132,34 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Download merged wheel
+      - name: Download wheel
         uses: actions/download-artifact@v8
         with:
-          name: merged-wheel
+          name: wheel
           path: build/dist
 
-      - name: Unit-test the merged wheel
+      - name: Unit-test the wheel
         run: |
-          # Install the merged wheel and run the unit tests against the
-          # INSTALLED package. No PYTHONPATH and no dev .pth, so
-          # import cefpython3 resolves to the installed wheel.
+          # Install the wheel and run the unit tests against the INSTALLED
+          # package. No PYTHONPATH and no dev .pth, so import cefpython3
+          # resolves to the installed wheel.
           pip install (Get-ChildItem build/dist/*.whl).FullName
           python unittests/_test_runner.py
 
-      - name: Smoke-test the merged wheel
+      - name: Smoke-test the wheel
         timeout-minutes: 5
         run: python tools/smoke_test.py
 
   publish:
-    # The wheel artifact exists only if the merged wheel passed on every
-    # Python version.
+    # The wheel artifact exists only if the wheel passed on every Python version.
     needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Download merged wheel
+      - name: Download wheel
         uses: actions/download-artifact@v8
         with:
-          name: merged-wheel
+          name: wheel
           path: build/dist
 
       - name: Upload wheel artifact

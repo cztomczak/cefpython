@@ -8,7 +8,7 @@ Also prepends module version variables to the main cefpython.pyx.
 
 Called by CMake:
     cmake_prepare_pyx.py --src <src_dir> --out <out_dir>
-                         --pyversion <ver> --cef-version-header <path>
+                         --module-name <name> --cef-version-header <path>
 """
 import argparse
 import glob
@@ -52,13 +52,14 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--src", required=True, help="Path to src/")
     parser.add_argument("--out", required=True, help="Stage output directory")
-    parser.add_argument("--pyversion", required=True, help="e.g. 310")
+    parser.add_argument("--module-name", default="cefpython",
+                        help="Output module basename (default: cefpython)")
     parser.add_argument("--cef-version-header", required=True)
     args = parser.parse_args()
 
     src_dir = args.src
     out_dir = args.out
-    pyversion = args.pyversion
+    module_name = args.module_name
 
     os.makedirs(out_dir, exist_ok=True)
 
@@ -78,9 +79,9 @@ def main():
         + '__cef_commit_number__ = "{v}"\n'.format(v=ver["CEF_COMMIT_NUMBER"])
     )
 
-    # --- Main file: cefpython.pyx → cefpython_pyXX.pyx ---
+    # --- Main file: cefpython.pyx → <module_name>.pyx ---
     main_src = os.path.join(src_dir, "cefpython.pyx")
-    main_dst = os.path.join(out_dir, "cefpython_py{}.pyx".format(pyversion))
+    main_dst = os.path.join(out_dir, "{}.pyx".format(module_name))
     with open(main_src, "rb") as f:
         content = f.read().decode("utf-8")
     # Flatten handlers/ include path: include "handlers/foo.pyx" → include "foo.pyx"

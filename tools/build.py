@@ -22,6 +22,7 @@ import subprocess
 import sys
 import sysconfig
 
+import abi3_version
 import cef_version
 
 PYVERSION = "{0}{1}".format(*sys.version_info[:2])
@@ -51,24 +52,33 @@ def run(cmd, **kwargs):
         sys.exit(ret.returncode)
 
 
+def extension_module_name(abi3):
+    """File name of the extension module built by CMakeLists.txt."""
+    if abi3:
+        return "cefpython.pyd" if WINDOWS else "cefpython.abi3.so"
+    return "cefpython" + sysconfig.get_config_var("EXT_SUFFIX")
+
+
 def cmake_build(clean=False, profiling=False, line_tracing=False):
     if clean and os.path.exists(BUILD_DIR):
         print("[build.py] Removing", BUILD_DIR)
         shutil.rmtree(BUILD_DIR)
-    # A failed configure also writes CMakeCache.txt, so check for a file that
-    # is only written after the build files are generated.
-    if not os.path.exists(os.path.join(BUILD_DIR, "cmake_install.cmake")):
-        cmake_args = ["cmake", "-S", ".", "-B", BUILD_DIR,
-                      "-DPython_EXECUTABLE=" + sys.executable]
-        if WINDOWS:
-            cmake_args += ["-A", "x64"]
-        else:
-            cmake_args += ["-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release"]
-        if profiling:
-            cmake_args.append("-DENABLE_PROFILING=ON")
-        if line_tracing:
-            cmake_args.append("-DENABLE_LINE_TRACING=ON")
-        run(cmake_args)
+    # Configure on every build and pass every option, as CMake keeps cached
+    # options: a build dir configured by an older checkout, or by a build with
+    # other --enable-* flags, would otherwise build a different module.
+    # Reconfiguring with unchanged options doesn't rebuild anything.
+    # CMakeLists.txt ignores SKBUILD_SABI_VERSION when profiling or line
+    # tracing is enabled, as Cython doesn't support these with the Limited API.
+    cmake_args = ["cmake", "-S", ".", "-B", BUILD_DIR,
+                  "-DPython_EXECUTABLE=" + sys.executable,
+                  "-DSKBUILD_SABI_VERSION=" + abi3_version.sabi_version(),
+                  "-DENABLE_PROFILING=" + ("ON" if profiling else "OFF"),
+                  "-DENABLE_LINE_TRACING=" + ("ON" if line_tracing else "OFF")]
+    if WINDOWS:
+        cmake_args += ["-A", "x64"]
+    else:
+        cmake_args += ["-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release"]
+    run(cmake_args)
 
     build_args = ["cmake", "--build", BUILD_DIR, "--parallel"]
     if WINDOWS:
@@ -76,9 +86,24 @@ def cmake_build(clean=False, profiling=False, line_tracing=False):
     run(build_args)
 
 
-def install_into_package():
+def remove_stale_modules(module):
+    """Remove extension modules of earlier builds from build/package/cefpython3/.
+    Python imports cefpython.cpython-3XX-*.so (from a profiling build) instead
+    of cefpython.abi3.so when both exist, so a leftover module would be loaded
+    instead of the one just built."""
+    if not os.path.isdir(PKG_DIR):
+        return
+    for filename in sorted(os.listdir(PKG_DIR)):
+        if (filename != module and filename.startswith("cefpython")
+                and filename.endswith((".so", ".pyd"))):
+            print("[build.py] Removing stale module:", filename)
+            os.remove(os.path.join(PKG_DIR, filename))
+
+
+def install_into_package(module):
     """Install into build/package/cefpython3/ using the install() rules in
     CMakeLists.txt. The CEF runtime is installed only once per CEF version."""
+    remove_stale_modules(module)
     install_args = ["cmake", "--install", BUILD_DIR, "--prefix", PACKAGE_ROOT]
     if WINDOWS:
         install_args += ["--config", "Release"]
@@ -120,7 +145,7 @@ def write_version_file(version):
     print("[build.py] Wrote version file:", path)
 
 
-def _codesign_macos(pkg_dir):
+def _codesign_macos(pkg_dir, module):
     # automate.py changes the framework install name, invalidating its upstream
     # signature. Sign staged code inside-out and verify every final bundle.
     framework = os.path.join(
@@ -130,7 +155,7 @@ def _codesign_macos(pkg_dir):
         sys.exit(1)
     _codesign_if_invalid(framework, deep=True)
 
-    module = os.path.join(pkg_dir, "cefpython_py{0}.so".format(PYVERSION))
+    module = os.path.join(pkg_dir, module)
     if not os.path.isfile(module):
         print("[build.py] ERROR: extension module is missing:", module)
         sys.exit(1)
@@ -258,13 +283,20 @@ def main():
     except ValueError as exc:
         parser.error(str(exc))
 
+    abi3 = not (args.enable_profiling or args.enable_line_tracing)
+    if args.wheel and not abi3:
+        parser.error("--wheel cannot be combined with --enable-profiling"
+                     " or --enable-line-tracing (Limited API required)")
+
+    module = extension_module_name(abi3)
+
     cmake_build(clean=args.clean, profiling=args.enable_profiling,
                 line_tracing=args.enable_line_tracing)
-    install_into_package()
+    install_into_package(module)
     copy_package_sources()
     write_version_file(version)
     if MAC:
-        _codesign_macos(PKG_DIR)
+        _codesign_macos(PKG_DIR, module)
 
     if args.wheel:
         remove_dev_pth()

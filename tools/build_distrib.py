@@ -19,8 +19,8 @@ Options:
 
 build/package/cefpython3/ must already contain the compiled outputs and CEF
 runtime. Windows/Linux use a flat subprocess executable; macOS uses five
-sibling ``cefpython Helper*.app`` bundles. Only the running interpreter's
-module is packaged.
+sibling ``cefpython Helper*.app`` bundles. Packages the single abi3
+extension module (cefpython.abi3.so / cefpython.pyd).
 
 The wheel version is read from build/package/cefpython3/_version.py.
 Wheel metadata (name, summary, author, URLs, keywords, classifiers) is read
@@ -41,6 +41,8 @@ import sys
 import sysconfig
 import zipfile
 
+import abi3_version
+
 
 MAC_HELPER_APP_NAMES = [
     "cefpython Helper.app",
@@ -54,11 +56,6 @@ MAC_HELPER_APP_NAMES = [
 EXAMPLE_PATTERNS = ["*.py", "*.md", "resources/*", "snippets/*.py",
                     "snippets/*.md", "pyinstaller/*.py", "pyinstaller/*.md",
                     "pyinstaller/*.spec", "pyinstaller/screenshots/*"]
-
-try:
-    import tomllib  # Python 3.11+
-except ModuleNotFoundError:  # Python 3.10
-    import tomli as tomllib
 
 
 def main():
@@ -78,11 +75,11 @@ def main():
         sys.exit(1)
     version = _read_version(pkg_dir)
     print("[build_distrib.py] Version:", version)
-    vi = sys.version_info
-    cp = "cp{0}{1}".format(vi.major, vi.minor)
-
-    ext = ".pyd" if sys.platform == "win32" else ".so"
-    module = "cefpython_py{0}{1}{2}".format(vi.major, vi.minor, ext)
+    pyproject = abi3_version.read_pyproject()
+    project = pyproject.get("project", {})
+    python_tag = abi3_version.py_api_tag(pyproject)
+    abi_tag = "abi3"
+    module = "cefpython.pyd" if sys.platform == "win32" else "cefpython.abi3.so"
     if not os.path.isfile(os.path.join(pkg_dir, module)):
         print("[build_distrib.py] ERROR: no {module} in {pkg_dir}/,"
               " run tools/build.py first".format(module=module, pkg_dir=pkg_dir))
@@ -94,8 +91,8 @@ def main():
     package_files = _package_files(pkg_dir, module)
     platform = _wheel_platform_tag(package_files)
 
-    wheel_name = "cefpython3-{v}-{cp}-{cp}-{p}.whl".format(
-        v=version, cp=cp, p=platform)
+    wheel_name = "cefpython3-{v}-{py}-{abi}-{p}.whl".format(
+        v=version, py=python_tag, abi=abi_tag, p=platform)
     wheel_path = os.path.join(out_dir, wheel_name)
     dist_info = "cefpython3-{v}.dist-info".format(v=version)
 
@@ -134,15 +131,15 @@ def main():
         # dist-info/METADATA (all fields sourced from [project] in pyproject.toml
         # so the wheel and pyproject stay a single source of truth)
         _add_bytes(dist_info + "/METADATA",
-                   _core_metadata(version, _read_project_metadata()))
+                   _core_metadata(version, project))
 
         # dist-info/WHEEL
         _add_bytes(dist_info + "/WHEEL", (
             "Wheel-Version: 1.0\n"
             "Generator: cefpython-build_distrib\n"
             "Root-Is-Purelib: False\n"
-            "Tag: {cp}-{cp}-{p}\n"
-        ).format(cp=cp, p=platform).encode())
+            "Tag: {py}-{abi}-{p}\n"
+        ).format(py=python_tag, abi=abi_tag, p=platform).encode())
 
         # dist-info/top_level.txt
         _add_bytes(dist_info + "/top_level.txt", b"cefpython3\n")
@@ -159,8 +156,8 @@ def main():
 
 def _package_files(pkg_dir, module):
     """Paths of the files in pkg_dir that go into the wheel: all but
-    __pycache__/, *.pyc and the cefpython_pyXY modules of other Python
-    versions."""
+    __pycache__/, *.pyc and any other cefpython extension modules (e.g.
+    leftover non-abi3 or legacy cefpython_pyXY binaries)."""
     paths = []
     for root, dirs, files in os.walk(pkg_dir):
         dirs[:] = sorted(d for d in dirs if d != "__pycache__")
@@ -168,7 +165,7 @@ def _package_files(pkg_dir, module):
             if filename.endswith(".pyc"):
                 continue
             if (root == pkg_dir and filename != module
-                    and re.match(r"cefpython_py\d+\.(pyd|so)$", filename)):
+                    and re.match(r"cefpython(_py\d+)?(\.[^.]+)*\.(pyd|so)$", filename)):
                 continue
             paths.append(os.path.join(root, filename))
     return paths
@@ -259,12 +256,6 @@ def _validate_macos_helpers(pkg_dir):
             raise RuntimeError("missing helper executable: " + executable)
         if not os.stat(executable).st_mode & stat.S_IXUSR:
             raise RuntimeError("helper is not executable: " + executable)
-
-
-def _read_project_metadata():
-    """Return the [project] table from pyproject.toml (CWD is the repo root)."""
-    with open("pyproject.toml", "rb") as f:
-        return tomllib.load(f).get("project", {})
 
 
 def _core_metadata(version, project):

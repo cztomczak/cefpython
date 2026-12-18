@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.21)
+cmake_minimum_required(VERSION 3.26)
 
 # Read the CEF major version from the version header for the platform being
 # built, so each platform uses its own CEF version (the values may differ
@@ -36,12 +36,9 @@ else()
 endif()
 
 # ---- Python -----------------------------------------------------------------
-find_package(Python REQUIRED COMPONENTS Interpreter Development.Module)
+find_package(Python REQUIRED COMPONENTS Interpreter Development.Module Development.SABIModule)
 
-# "310" for Python 3.10, "314" for Python 3.14, etc.
-string(CONCAT PYVERSION "${Python_VERSION_MAJOR}" "${Python_VERSION_MINOR}")
-set(MODULE_NAME "cefpython_py${PYVERSION}")
-message(STATUS "Python ${Python_VERSION_MAJOR}.${Python_VERSION_MINOR} -> module: ${MODULE_NAME}")
+set(MODULE_NAME "cefpython")
 
 # ---- Cython -----------------------------------------------------------------
 find_program(CYTHON_EXECUTABLE NAMES cython cython3 REQUIRED)
@@ -49,6 +46,25 @@ message(STATUS "Cython: ${CYTHON_EXECUTABLE}")
 
 option(ENABLE_PROFILING    "Cython: enable cProfile instrumentation (profile=True)"   OFF)
 option(ENABLE_LINE_TRACING "Cython: enable line-level tracing/coverage (linetrace=True)" OFF)
+
+# SKBUILD_SABI_VERSION matches the variable scikit-build-core passes into CMake
+# from [tool.scikit-build].wheel.py-api (e.g. "3.10"). tools/build.py always
+# passes it. It is ignored for profiling/line-tracing dev builds, as Cython
+# doesn't support these with the Limited API.
+set(USE_LIMITED_API OFF)
+if(SKBUILD_SABI_VERSION AND NOT ENABLE_PROFILING AND NOT ENABLE_LINE_TRACING)
+    set(USE_LIMITED_API ON)
+    if(NOT SKBUILD_SABI_VERSION MATCHES "^([0-9]+)\\.([0-9]+)$")
+        message(FATAL_ERROR
+            "Invalid SKBUILD_SABI_VERSION: ${SKBUILD_SABI_VERSION} (expected X.Y)")
+    endif()
+    # 3.10 -> 0x30a0000, the Py_LIMITED_API value for the static libs below.
+    math(EXPR CEFPYTHON_ABI3_HEX "(${CMAKE_MATCH_1} << 24) | (${CMAKE_MATCH_2} << 16)"
+         OUTPUT_FORMAT HEXADECIMAL)
+    message(STATUS "Python ${Python_VERSION_MAJOR}.${Python_VERSION_MINOR} -> module: ${MODULE_NAME} (abi3, Py_LIMITED_API=${SKBUILD_SABI_VERSION})")
+else()
+    message(STATUS "Python ${Python_VERSION_MAJOR}.${Python_VERSION_MINOR} -> module: ${MODULE_NAME} (non-abi3)")
+endif()
 
 set(_cython_directive_args "")
 if(ENABLE_PROFILING)
@@ -125,7 +141,7 @@ add_custom_command(
             "${CMAKE_SOURCE_DIR}/tools/cmake_prepare_pyx.py"
             --src "${SRC_DIR}"
             --out "${PYX_STAGE_DIR}"
-            --pyversion "${PYVERSION}"
+            --module-name "${MODULE_NAME}"
             --cef-version-header "${_cef_ver_header}"
     DEPENDS
         ${_pyx_src_files}
@@ -248,8 +264,23 @@ add_subdirectory("${SRC_DIR}/subprocess"
 add_subdirectory("${SRC_DIR}/cpp_utils"
                  "${CMAKE_CURRENT_BINARY_DIR}/cpp_utils")
 
+if(USE_LIMITED_API)
+    # USE_SABI sets Py_LIMITED_API on ${MODULE_NAME}. These static libs also
+    # include Python.h via cefpython_public_api.h and must match (on Windows,
+    # pyconfig.h otherwise emits #pragma comment(lib, "python3XX.lib")).
+    foreach(_lib IN ITEMS client_handler cefpython_app)
+        target_compile_definitions(${_lib} PRIVATE Py_LIMITED_API=${CEFPYTHON_ABI3_HEX})
+    endforeach()
+endif()
+
 # ---- Python extension -------------------------------------------------------
-Python_add_library(${MODULE_NAME} MODULE "${CEFPYTHON_CPP}")
+if(USE_LIMITED_API)
+    # Produces cefpython.abi3.so on Linux/macOS and cefpython.pyd (linked
+    # against python3.lib) on Windows.
+    Python_add_library(${MODULE_NAME} MODULE WITH_SOABI USE_SABI ${SKBUILD_SABI_VERSION} "${CEFPYTHON_CPP}")
+else()
+    Python_add_library(${MODULE_NAME} MODULE WITH_SOABI "${CEFPYTHON_CPP}")
+endif()
 add_dependencies(${MODULE_NAME} cefpython_headers)
 
 target_include_directories(${MODULE_NAME} PRIVATE

@@ -681,8 +681,8 @@ If you have any problems building executable ask on the [Forum](https://groups.g
 **Files in the cefpython3 package**
 
 The cefpython3 package has the following components:
-1. The CEF Python modules (cefpython_pyxx.pyd on Windows,
-   cefpython_pyxx.so on Linux/Mac)
+1. The CEF Python module (cefpython.pyd on Windows,
+   cefpython.abi3.so on Linux/Mac)
 2. The CEF dynamic library (libcef.dll on Windows, libcef.so on Linux,
    “Chromium Embedded Framework.framework” on OS X).
 3. Other dynamic libraries CEF depends on (libEGL, libGLES,

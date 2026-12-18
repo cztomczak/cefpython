@@ -7,11 +7,9 @@ See PyInstaller docs for hooks:
 https://pyinstaller.readthedocs.io/en/stable/hooks.html
 """
 
-import glob
 import os
 import platform
 import re
-import sys
 import PyInstaller
 from PyInstaller.utils.hooks import is_module_satisfies, get_package_paths
 from PyInstaller.compat import is_win, is_darwin, is_linux
@@ -75,37 +73,14 @@ def check_cefpython3_version():
                          % CEFPYTHON_MIN_VERSION)
 
 
-def get_cefpython_modules():
-    """Get all cefpython Cython modules in the cefpython3 package.
-    It returns a list of names without file extension. Eg.
-    'cefpython_py27'. """
-    pyds = glob.glob(os.path.join(CEFPYTHON3_DIR,
-                                  "cefpython_py*" + CYTHON_MODULE_EXT))
-    assert pyds, "Missing cefpython3 Cython module"
-    modules = []
-    for path in pyds:
-        filename = os.path.basename(path)
-        mod = filename.replace(CYTHON_MODULE_EXT, "")
-        modules.append(mod)
-    return modules
-
-
-def get_excluded_cefpython_modules():
-    """CEF Python package includes Cython modules for various Python
-       versions. When using Python 2.7 pyinstaller should not
-       bundle modules for eg. Python 3.6, otherwise it will
-       cause to include Python 3 dll dependencies. Returns a list
-       of fully qualified names eg. 'cefpython3.cefpython_py27'."""
-    pyver = "".join(map(str, sys.version_info[:2]))
-    pyver_string = "py%s" % pyver
-    modules = get_cefpython_modules()
-    excluded = []
-    for mod in modules:
-        if pyver_string in mod:
-            continue
-        excluded.append("cefpython3.%s" % mod)
-        logger.info("Exclude cefpython3 module: %s" % excluded[-1])
-    return excluded
+def get_cefpython_module_files():
+    """Return the file names of the cefpython Cython modules in the cefpython3
+    package, e.g. ['cefpython.abi3.so'] or ['cefpython.pyd']."""
+    filenames = [filename for filename in os.listdir(CEFPYTHON3_DIR)
+                 if filename.startswith("cefpython")
+                 and filename.endswith(CYTHON_MODULE_EXT)]
+    assert filenames, "Missing cefpython3 Cython module"
+    return filenames
 
 
 def get_macos_framework_binaries():
@@ -182,9 +157,10 @@ def get_cefpython3_datas():
         assert False, "Unsupported system {}".format(platform.system())
 
     # Binaries, licenses and readmes in the cefpython3/ directory
+    cefpython_module_files = get_cefpython_module_files()
     for filename in os.listdir(CEFPYTHON3_DIR):
         # Ignore Cython modules, these are collected via hiddenimports.
-        if filename[:-len(CYTHON_MODULE_EXT)] in get_cefpython_modules():
+        if filename in cefpython_module_files:
             continue
 
         # CEF binaries and datas
@@ -300,16 +276,11 @@ hiddenimports = [
     "urllib",
     "weakref",
 ]
-# cefpython3/__init__.py imports the Cython module using importlib,
-# which PyInstaller cannot detect.
-hiddenimports.append("cefpython3.cefpython_py%d%d" % sys.version_info[:2])
+hiddenimports.append("cefpython3.cefpython")
 if is_py2:
     hiddenimports += [
         "urlparse",
     ]
-
-# Excluded modules
-excludedimports = get_excluded_cefpython_modules()
 
 # Include binaries requiring PyInstaller dependency analysis.
 if is_darwin:

@@ -30,6 +30,7 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Topic :: Desktop Environment",
     "Topic :: Internet",
     "Topic :: Internet :: WWW/HTTP",
@@ -46,3 +47,4 @@ Download = "https://github.com/cztomczak/cefpython/releases"
 [tool.scikit-build]
 cmake.build-type = "Release"
 wheel.packages = ["src/cefpython3"]
+wheel.py-api = "cp310"

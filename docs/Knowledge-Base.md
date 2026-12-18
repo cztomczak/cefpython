@@ -181,7 +181,7 @@ CEF framework and in the cefpython module. Here are the default
 settings:
 ```
 cefpython_package/
-    cefpython_py3XX.so
+    cefpython.abi3.so
         rpath=@loader_path/
         load:@rpath/Chromium Embedded Framework.framework/Chromium Embedded Framework
     Chromium Embedded Framework.framework/

@@ -1,8 +1,6 @@
 import ctypes
-import importlib
 import os
 import platform
-import sys
 
 __all__ = ["cefpython"]
 __author__ = "The CEF Python authors"
@@ -22,6 +20,5 @@ if platform.system() == "Linux":
     )
     ctypes.CDLL(os.path.join(package_dir, "libcef.so"), ctypes.RTLD_GLOBAL)
 
-_pyver = "{0}{1}".format(*sys.version_info[:2])
-cefpython = importlib.import_module(".cefpython_py{}".format(_pyver), package=__name__)
+from . import cefpython
 cefpython.__version__ = __version__

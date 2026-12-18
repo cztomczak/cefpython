@@ -39,7 +39,7 @@ cdef class PaintBuffer:
         if width > PY_SSIZE_T_MAX // 4 // height:
             raise OverflowError("Paint buffer is too large")
         ret = PyBytes_FromStringAndSize(NULL, <Py_ssize_t>width * height * 4)
-        CopyPaintBuffer(PyBytes_AS_STRING(ret), self.buffer, width, height,
+        CopyPaintBuffer(PyBytes_AsString(ret), self.buffer, width, height,
                         mode == "rgba", origin == "bottom-left")
         return ret
 

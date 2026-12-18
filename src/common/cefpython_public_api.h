@@ -30,7 +30,7 @@
 #endif
 
 // CMake sets CEFPYTHON_API_H_FILE to the Cython-generated header name
-// ("cefpython_pyXX.h"), found in the pyx_stage/ build directory via the
+// ("cefpython.h"), found in the pyx_stage/ build directory via the
 // target's include path.
 #include CEFPYTHON_API_H_FILE
 
