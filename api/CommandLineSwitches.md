@@ -51,7 +51,7 @@ Customize items prepended to each log line. By default CEF Python sets it to `no
 
 ### enable-media-stream
 
-To enable media (WebRTC audio/video) streaming set the "enable-media-stream" CEF switch. This will enable the `getUserMedia` function in javascript.
+By default a media access request, for example from the `getUserMedia` function in javascript, is denied. To grant all of them without asking set the "enable-media-stream" CEF switch. To decide for each request implement [PermissionHandler.OnRequestMediaAccessPermission](PermissionHandler.md#onrequestmediaaccesspermission).
 
 
 ### proxy-server
