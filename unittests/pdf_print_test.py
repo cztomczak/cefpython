@@ -77,9 +77,6 @@ class PdfPrintTest_IsolatedTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, tmp_dir, ignore_errors=True)
 
         settings = {
-            "debug": False,
-            "log_severity": cef.LOGSEVERITY_ERROR,
-            "log_file": "",
             "windowless_rendering_enabled": True,
             "root_cache_path": ROOT_CACHE_PATH,
         }

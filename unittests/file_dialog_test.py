@@ -89,9 +89,6 @@ class FileDialogTest_IsolatedTest(unittest.TestCase):
                 fp.write("test")
 
         settings = {
-            "debug": False,
-            "log_severity": cef.LOGSEVERITY_ERROR,
-            "log_file": "",
             "windowless_rendering_enabled": True,
             "root_cache_path": ROOT_CACHE_PATH,
         }
