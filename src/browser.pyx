@@ -538,7 +538,7 @@ cdef class PyBrowser:
     cpdef py_void Print(self):
         self.GetCefBrowserHost().get().Print()
 
-    cpdef py_void PrintToPDF(self, py_string path, dict settings=None,
+    cpdef py_void PrintToPDF(self, object path, dict settings=None,
                              object callback=None):
         cdef CefRefPtr[CefBrowserHost] cefBrowserHost = (
                 self.GetCefBrowserHost())
