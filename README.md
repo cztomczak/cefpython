@@ -112,6 +112,7 @@ at this moment.
  * [ApplicationSettings](api/ApplicationSettings.md#application-settings) dictionary
  * [BrowserSettings](api/BrowserSettings.md#browser-settings) dictionary
  * [CommandLineSwitches](api/CommandLineSwitches.md#command-line-switches) dictionary
+ * [PdfPrintSettings](api/PdfPrintSettings.md#pdf-print-settings) dictionary
 
 
 #### Classes and objects
@@ -236,6 +237,7 @@ at this moment.
   * [NotifyScreenInfoChanged](api/Browser.md#notifyscreeninfochanged)
   * [ParentWindowWillClose](api/Browser.md#parentwindowwillclose)
   * [Print](api/Browser.md#print)
+  * [PrintToPDF](api/Browser.md#printtopdf)
   * [Reload](api/Browser.md#reload)
   * [ReloadIgnoreCache](api/Browser.md#reloadignorecache)
   * [ReplaceMisspelling](api/Browser.md#replacemisspelling)
@@ -486,6 +488,24 @@ at this moment.
 * [PaintBuffer (object)](api/PaintBuffer.md#paintbuffer-object)
   * [GetPointer](api/PaintBuffer.md#getpointer)
   * [GetBytes](api/PaintBuffer.md#getbytes)
+* [PDF print settings](api/PdfPrintSettings.md#pdf-print-settings)
+  * [landscape](api/PdfPrintSettings.md#landscape)
+  * [print_background](api/PdfPrintSettings.md#print_background)
+  * [scale](api/PdfPrintSettings.md#scale)
+  * [paper_width](api/PdfPrintSettings.md#paper_width)
+  * [paper_height](api/PdfPrintSettings.md#paper_height)
+  * [prefer_css_page_size](api/PdfPrintSettings.md#prefer_css_page_size)
+  * [margin_type](api/PdfPrintSettings.md#margin_type)
+  * [margin_top](api/PdfPrintSettings.md#margin_top)
+  * [margin_right](api/PdfPrintSettings.md#margin_right)
+  * [margin_bottom](api/PdfPrintSettings.md#margin_bottom)
+  * [margin_left](api/PdfPrintSettings.md#margin_left)
+  * [page_ranges](api/PdfPrintSettings.md#page_ranges)
+  * [display_header_footer](api/PdfPrintSettings.md#display_header_footer)
+  * [header_template](api/PdfPrintSettings.md#header_template)
+  * [footer_template](api/PdfPrintSettings.md#footer_template)
+  * [generate_tagged_pdf](api/PdfPrintSettings.md#generate_tagged_pdf)
+  * [generate_document_outline](api/PdfPrintSettings.md#generate_document_outline)
 * [RenderHandler (interface)](api/RenderHandler.md#renderhandler-interface)
   * [GetRootScreenRect](api/RenderHandler.md#getrootscreenrect)
   * [GetViewRect](api/RenderHandler.md#getviewrect)

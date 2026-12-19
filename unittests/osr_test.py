@@ -91,9 +91,6 @@ class OsrTest_IsolatedTest(unittest.TestCase):
 
         # Application settings
         settings = {
-            "debug": False,
-            "log_severity": cef.LOGSEVERITY_ERROR,
-            "log_file": "",
             "windowless_rendering_enabled": True,
             "root_cache_path": ROOT_CACHE_PATH,
         }

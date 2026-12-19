@@ -68,6 +68,30 @@ cdef extern from "include/internal/cef_types.h":
         cef_state_t webgl
         int windowless_frame_rate
 
+    ctypedef enum cef_pdf_print_margin_type_t:
+        PDF_PRINT_MARGIN_DEFAULT = 0,
+        PDF_PRINT_MARGIN_NONE,
+        PDF_PRINT_MARGIN_CUSTOM,
+
+    ctypedef struct CefPdfPrintSettings:
+        int landscape
+        int print_background
+        double scale
+        double paper_width
+        double paper_height
+        int prefer_css_page_size
+        cef_pdf_print_margin_type_t margin_type
+        double margin_top
+        double margin_right
+        double margin_bottom
+        double margin_left
+        cef_string_t page_ranges
+        int display_header_footer
+        cef_string_t header_template
+        cef_string_t footer_template
+        int generate_tagged_pdf
+        int generate_document_outline
+
     cdef cppclass CefRect:
         int x, y, width, height
         CefRect()

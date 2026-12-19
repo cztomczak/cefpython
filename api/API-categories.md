@@ -13,6 +13,7 @@
  * [ApplicationSettings](ApplicationSettings.md#application-settings) dictionary
  * [BrowserSettings](BrowserSettings.md#browser-settings) dictionary
  * [CommandLineSwitches](CommandLineSwitches.md#command-line-switches) dictionary
+ * [PdfPrintSettings](PdfPrintSettings.md#pdf-print-settings) dictionary
 
 
 ### Classes and objects

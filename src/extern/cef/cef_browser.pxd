@@ -20,7 +20,7 @@ from libc.stdint cimport int64_t
 from cef_frame cimport CefFrame
 cimport cef_types
 from cef_types cimport cef_state_t, CefSize
-from cef_types cimport CefBrowserSettings, CefPoint
+from cef_types cimport CefBrowserSettings, CefPoint, CefPdfPrintSettings
 from cef_drag_data cimport CefDragData
 from cef_types cimport CefMouseEvent
 from cef_request_context cimport CefRequestContext
@@ -28,6 +28,9 @@ from cef_request_context cimport CefRequestContext
 from cef_process_message cimport CefProcessMessage, CefProcessId
 
 cdef extern from "include/cef_browser.h":
+
+    cdef cppclass CefPdfPrintCallback:
+        pass
 
     cdef cppclass CefBrowserHost:
 
@@ -68,6 +71,9 @@ cdef extern from "include/cef_browser.h":
                 cpp_bool matchCase, cpp_bool findNext)
         void StopFinding(cpp_bool clearSelection)
         void Print()
+        void PrintToPDF(const CefString& path,
+                        const CefPdfPrintSettings& settings,
+                        CefRefPtr[CefPdfPrintCallback] callback)
         cpp_bool TryCloseBrowser()
 
         # Drag & drop OSR
