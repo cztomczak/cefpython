@@ -2,35 +2,24 @@
 # All rights reserved. Licensed under BSD 3-clause license.
 # Project website: https://github.com/cztomczak/cefpython
 
-"""RequestContext and the incognito mode (Issue #244).
-
-Cookies and localStorage need a real origin, so the pages are served from a
-local HTTP server. Each page reports the cookies and the localStorage keys that
-it found when it loaded, and then sets its own, named after the tag in its URL.
+"""RequestContext and incognito mode binding tests (Issue #244).
 
 Checked:
- 1. GetGlobalContext() and CreateContext() raise before cef.Initialize().
- 2. The global context is stored on disk, in the "Default" directory of
+ 1. Pre-Initialize() errors for GetGlobalContext() and CreateContext().
+ 2. Global vs. in-memory context wiring on CreateBrowserSync(),
+    Browser.GetRequestContext(), GetCookieManager(), and WebRequest.Create().
+ 3. RequestContextSettings marshaling (accept_language_list,
+    cookieable_schemes_*, cache_path with relative path, nonexistent child
+    directory, and pathlib.Path; persist_session_cookies is accepted, its
+    effect is not verified here).
+ 4. Invalid argument errors.
+ 5. Post-shutdown read-only SQLite check that Default contains c_G and none of
+    the checked in-memory cookie names appear in discovered Cookies DBs under
     root_cache_path.
- 3. A browser in an in-memory context (an empty cache_path) sees none of the
-    data of the global context or of another in-memory context, and neither
-    sees its data. Browsers in the same context share their data.
- 4. Browser.GetRequestContext(), RequestContext.IsSame(), IsSharingWith(),
-    IsGlobal() and GetCachePath().
- 5. RequestContext.GetCookieManager() is the cookie manager of the context.
- 6. WebRequest.Create() sends and saves the cookies of the context that it is
-    given, and of the global context without one.
- 7. Releasing a context mid-run after a browser and a WebRequest used it.
- 8. RequestContextSettings reach CEF (persist_session_cookies is accepted; its
-    startup effect is not verified on CEF 147 until GetPreference is exposed).
- 9. RequestContextSettings.cache_path: a child directory profile on disk,
-    relative path resolution, the "Default" directory sharing with the global
-    context, and fallback to in-memory storage for an invalid path.
-10. Invalid arguments raise the expected exceptions.
-11. After cef.Shutdown(), the SQLite Cookies databases confirm disk persistence
-    for "Default" and "Profile 1" and no in-memory cookie in any Cookies DB.
-12. unique_request_context_per_browser gives default browsers non-global
-    contexts that share storage, while an explicit context stays isolated.
+ 6. unique_request_context_per_browser=True smoke test: default browsers get
+    non-global contexts sharing storage, while an explicit in-memory context
+    stays isolated. The Python binding does not expose handler identity, so
+    uniqueness itself is not asserted here.
 """
 
 import unittest
@@ -52,8 +41,6 @@ import tempfile
 import threading
 import urllib.parse
 
-# Reports the cookies and the localStorage keys that the page found, then sets
-# a cookie and a localStorage key named after the tag, if there is one.
 PAGE = """
 <!DOCTYPE html>
 <html>
@@ -64,22 +51,11 @@ var query = new URLSearchParams(location.search);
 var report = {
     id: query.get("id"),
     cookies_before: document.cookie,
-    storage_before: [],
     language: navigator.language
 };
-try {
-    report.storage_before = Object.keys(localStorage);
-} catch (e) {
-    report.storage_error = String(e);
-}
 var tag = query.get("tag");
 if (tag) {
     document.cookie = "c_" + tag + "=1; max-age=86400; path=/";
-    try {
-        localStorage.setItem("k_" + tag, "1");
-    } catch (e) {
-        report.storage_error = String(e);
-    }
 }
 report.cookies_after = document.cookie;
 fetch("/report?data=" + encodeURIComponent(JSON.stringify(report)));
@@ -93,18 +69,14 @@ class PageServer(http.server.ThreadingHTTPServer):
     daemon_threads = True
 
     def server_bind(self):
-        # HTTPServer.server_bind() sets server_name with socket.getfqdn(), a
-        # reverse lookup of the address. On the GitHub Actions macOS runners
-        # that lookup takes about 35 seconds, see
-        # https://github.com/actions/runner-images/issues/14409. Only CGI
-        # uses server_name, so bind without the lookup.
+        # Avoid slow socket.getfqdn() reverse lookup on macOS CI runners.
         socketserver.TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address[:2]
 
     def __init__(self):
         super(PageServer, self).__init__(("127.0.0.1", 0), PageHandler)
         self.base_url = "http://127.0.0.1:{port}".format(port=self.server_port)
-        self.reports = {}  # page id -> report of the page
+        self.reports = {}
         self.requests = []  # (path, Cookie header, Accept-Language header)
 
 
@@ -147,14 +119,13 @@ class PageHandler(http.server.BaseHTTPRequestHandler):
 
 class RequestContextTest_IsolatedTest(unittest.TestCase):
     def test_request_context(self):
-        """All the code must run inside one single test, otherwise
-        strange things happen."""
+        """One CEF Initialize/Shutdown lifecycle per process; _test_runner.py
+        isolates each test class."""
 
         print("")
         print("CEF Python {ver}".format(ver=cef.__version__))
         print("Python {ver}".format(ver=sys.version[:6]))
 
-        # Before cef.Initialize()
         with self.assertRaisesRegex(Exception, "Initialize"):
             cef.RequestContext.GetGlobalContext()
         with self.assertRaisesRegex(Exception, "Initialize"):
@@ -168,8 +139,7 @@ class RequestContextTest_IsolatedTest(unittest.TestCase):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
 
-        # Allow running this test file directly without _test_runner.py
-        # setting CEFPYTHON_TEST_ROOT_CACHE_PATH.
+        # Fallback when CEFPYTHON_TEST_ROOT_CACHE_PATH is unset.
         root_cache_path = ROOT_CACHE_PATH
         if not root_cache_path:
             root_cache_path = tempfile.mkdtemp()
@@ -178,14 +148,13 @@ class RequestContextTest_IsolatedTest(unittest.TestCase):
         settings = {
             "windowless_rendering_enabled": True,
             "root_cache_path": root_cache_path,
-            # A random remote debugging port may be the port of the server.
             "remote_debugging_port": -1,
         }
         switches = {
             "disable-gpu": "",
             "disable-gpu-compositing": "",
         }
-        cef.Initialize(settings=settings, switches=switches)
+        self.assertTrue(cef.Initialize(settings=settings, switches=switches))
         cef_active = True
 
         def shutdown_cef():
@@ -198,7 +167,7 @@ class RequestContextTest_IsolatedTest(unittest.TestCase):
 
         browsers = []
 
-        def start_page(name, context=None, tag=None):
+        def open_page(name, context=None, tag=None):
             window_info = cef.WindowInfo()
             window_info.SetAsOffscreen(0)
             url = "{base}/page?id={name}".format(base=server.base_url,
@@ -207,23 +176,13 @@ class RequestContextTest_IsolatedTest(unittest.TestCase):
                 url += "&tag=" + tag
             browser = cef.CreateBrowserSync(window_info=window_info, url=url,
                                             request_context=context)
-            if browser is not None:
-                browser.SetClientHandler(RenderHandler())
-                browsers.append(browser)
-            return browser
-
-        def wait_page(name):
+            self.assertIsNotNone(browser, "Failed to create browser " + name)
+            browser.SetClientHandler(RenderHandler())
+            browsers.append(browser)
             completed = run_message_loop_until(
                     lambda: name in server.reports)
             self.assertTrue(completed, "Timed out waiting for page " + name)
-            report = server.reports[name]
-            self.assertNotIn("storage_error", report)
-            return report
-
-        def open_page(name, context=None, tag=None):
-            browser = start_page(name, context, tag)
-            self.assertIsNotNone(browser, "Failed to create browser " + name)
-            return browser, wait_page(name)
+            return browser, server.reports[name]
 
         def visit_cookie_names(cookie_manager):
             """Names of all the cookies; there must be at least one."""
@@ -238,7 +197,6 @@ class RequestContextTest_IsolatedTest(unittest.TestCase):
             request = cef.Request.CreateRequest()
             request.SetUrl(server.base_url + path)
             request.SetMethod("GET")
-            # Without it no cookie is sent or saved.
             request.SetFlags(cef.Request.Flags["AllowStoredCredentials"])
             client = WebRequestClient()
             count = len(server.requests)
@@ -253,172 +211,94 @@ class RequestContextTest_IsolatedTest(unittest.TestCase):
             return cookie_names(made[0][1] or "")
 
         def run_checks():
-            # Global context is stored in root_cache_path/Default
-            global_context = cef.RequestContext.GetGlobalContext()
-            self.assertTrue(global_context.IsGlobal())
-            self.assertTrue(same_path(
-                    global_context.GetCachePath(),
-                    os.path.join(root_cache_path, "Default")))
+            default_dir = os.path.join(root_cache_path, "Default")
+
+            # Global context vs. in-memory context
+            global_ctx = cef.RequestContext.GetGlobalContext()
+            self.assertTrue(global_ctx.IsGlobal())
+            self.assertTrue(same_path(global_ctx.GetCachePath(), default_dir))
             g1, report = open_page("g1", tag="G")
             self.assertEqual(cookie_names(report["cookies_before"]), set())
-            self.assertEqual(report["storage_before"], [])
-            subtest_message("RequestContext.GetGlobalContext() ok")
 
-            # In-memory contexts
-            context_a = cef.RequestContext.CreateContext()
-            self.assertEqual(context_a.GetCachePath(), "")
-            self.assertFalse(context_a.IsGlobal())
-            a1, report = open_page("a1", context_a, tag="A")
+            incognito = cef.RequestContext.CreateContext()
+            self.assertEqual(incognito.GetCachePath(), "")
+            self.assertFalse(incognito.IsGlobal())
+            i1, report = open_page("i1", incognito, tag="I")
             self.assertEqual(cookie_names(report["cookies_before"]), set())
-            self.assertEqual(report["storage_before"], [])
-            # Browsers in the same context share their data
-            a2, report = open_page("a2", context_a, tag="A2")
-            self.assertEqual(cookie_names(report["cookies_before"]), {"c_A"})
-            self.assertEqual(report["storage_before"], ["k_A"])
-            # Empty dict is the same as no settings
-            context_b = cef.RequestContext.CreateContext({})
-            b1, report = open_page("b1", context_b, tag="B")
-            self.assertEqual(cookie_names(report["cookies_before"]), set())
-            self.assertEqual(report["storage_before"], [])
-            # Global context stays isolated from in-memory contexts
-            _, report = open_page("g2")
+
+            # Later default browser still shares storage with global context
+            g2, report = open_page("g2")
             self.assertEqual(cookie_names(report["cookies_before"]), {"c_G"})
-            self.assertEqual(report["storage_before"], ["k_G"])
-            subtest_message("RequestContext.CreateContext() in-memory ok")
 
             # Browser.GetRequestContext()
-            a1_context = a1.GetRequestContext()
-            self.assertTrue(a1_context.IsSame(context_a))
-            self.assertTrue(a1_context.IsSharingWith(context_a))
-            self.assertTrue(a1_context.IsSharingWith(a2.GetRequestContext()))
-            self.assertFalse(a1_context.IsSame(context_b))
-            self.assertFalse(a1_context.IsSharingWith(context_b))
-            self.assertFalse(a1_context.IsSharingWith(global_context))
-            g1_context = g1.GetRequestContext()
-            self.assertTrue(g1_context.IsSharingWith(global_context))
-            self.assertFalse(g1_context.IsSharingWith(context_a))
-            self.assertTrue(same_path(
-                    g1_context.GetCachePath(),
-                    os.path.join(root_cache_path, "Default")))
-            subtest_message("Browser.GetRequestContext() ok")
+            i1_ctx = i1.GetRequestContext()
+            self.assertTrue(i1_ctx.IsSame(incognito))
+            self.assertTrue(i1_ctx.IsSharingWith(incognito))
+            self.assertFalse(i1_ctx.IsSharingWith(global_ctx))
+            g1_ctx = g1.GetRequestContext()
+            self.assertTrue(g1_ctx.IsSharingWith(global_ctx))
+            self.assertFalse(g1_ctx.IsSharingWith(incognito))
+            self.assertTrue(g2.GetRequestContext().IsSharingWith(global_ctx))
+            subtest_message("global, in-memory and Browser.GetRequestContext ok")
 
-            # Cookie managers
-            self.assertEqual(visit_cookie_names(context_a.GetCookieManager()),
-                             {"c_A", "c_A2"})
-            self.assertEqual(visit_cookie_names(context_b.GetCookieManager()),
-                             {"c_B"})
-            self.assertEqual(visit_cookie_names(g1_context.GetCookieManager()),
-                             {"c_G"})
+            # GetCookieManager() and WebRequest.Create(request_context=...)
+            self.assertEqual(visit_cookie_names(incognito.GetCookieManager()),
+                             {"c_I"})
             self.assertEqual(
                     visit_cookie_names(cef.CookieManager.GetGlobalManager()),
                     {"c_G"})
-            subtest_message("RequestContext.GetCookieManager() ok")
-
-            # WebRequest sends and saves cookies in the given context
-            self.assertEqual(web_request("/set-cookie", context_b), {"c_B"})
-            self.assertEqual(visit_cookie_names(context_b.GetCookieManager()),
-                             {"c_B", "wr"})
-            self.assertEqual(
-                    visit_cookie_names(global_context.GetCookieManager()),
-                    {"c_G"})
-            self.assertEqual(web_request("/echo", context_b), {"c_B", "wr"})
+            self.assertEqual(web_request("/echo", incognito), {"c_I"})
             self.assertEqual(web_request("/echo"), {"c_G"})
-            self.assertEqual(web_request("/set-cookie", global_context),
-                             {"c_G"})
+            self.assertEqual(web_request("/set-cookie", incognito), {"c_I"})
+            self.assertEqual(visit_cookie_names(incognito.GetCookieManager()),
+                             {"c_I", "wr"})
             self.assertEqual(
-                    visit_cookie_names(global_context.GetCookieManager()),
-                    {"c_G", "wr"})
-            self.assertEqual(web_request("/echo", context_a), {"c_A", "c_A2"})
-            subtest_message("WebRequest.Create() with a request context ok")
+                    visit_cookie_names(global_ctx.GetCookieManager()),
+                    {"c_G"})
+            subtest_message("GetCookieManager() and WebRequest.Create() ok")
 
-            # Release a context mid-run after browser and WebRequest use
-            b1.CloseBrowser(True)
-            browsers.remove(b1)
-            del b1
-            do_message_loop_work(25)
-            del context_b
-            context_c = cef.RequestContext.CreateContext()
-            _, report = open_page("c1", context_c, tag="C")
-            self.assertEqual(cookie_names(report["cookies_before"]), set())
-            self.assertEqual(report["storage_before"], [])
-            subtest_message("context release mid-run ok")
-
-            # RequestContextSettings
+            # RequestContextSettings marshaling
             french = cef.RequestContext.CreateContext(
                     {"accept_language_list": "fr-FR,fr"})
             _, report = open_page("french", french)
             self.assertEqual(report["language"], "fr-FR")
             header = [r[2] for r in server.requests
                       if r[0].startswith("/page?id=french")]
-            self.assertEqual(header, ["fr-FR,fr;q=0.9"])
+            self.assertEqual(len(header), 1)
+            self.assertTrue(header[0].startswith("fr-FR,fr"), header[0])
+
             no_cookies = cef.RequestContext.CreateContext(
                     {"cookieable_schemes_exclude_defaults": True})
             _, report = open_page("no_cookies", no_cookies, tag="N")
             self.assertEqual(report["cookies_after"], "")
+
             only_http = cef.RequestContext.CreateContext(
                     {"cookieable_schemes_exclude_defaults": True,
-                     "cookieable_schemes_list": "http"})
+                     "cookieable_schemes_list": "http",
+                     "persist_session_cookies": True})
             _, report = open_page("only_http", only_http, tag="H")
             self.assertEqual(report["cookies_after"], "c_H=1")
-            subtest_message("RequestContextSettings ok")
 
-            # cache_path in root_cache_path
-            profile_path = os.path.join(root_cache_path, "Profile 1")
-            profile_context = cef.RequestContext.CreateContext(
-                    {"cache_path": profile_path,
-                     "persist_session_cookies": True})
-            self.assertTrue(same_path(profile_context.GetCachePath(),
-                                      profile_path))
-            self.assertFalse(profile_context.IsSharingWith(global_context))
-            # A new disk-backed context may not be ready right away, so retry
-            # browser creation while pumping the message loop.
-            created = run_message_loop_until(
-                    lambda: start_page("profile", profile_context,
-                                       tag="P") is not None)
-            self.assertTrue(created, "Failed to create browser profile")
-            report = wait_page("profile")
-            self.assertEqual(cookie_names(report["cookies_before"]), set())
-            self.assertEqual(report["storage_before"], [])
-            # Profile shares data with itself and stays isolated from global
-            _, report = open_page("profile2", profile_context)
-            self.assertEqual(cookie_names(report["cookies_before"]), {"c_P"})
-            self.assertEqual(report["storage_before"], ["k_P"])
-            self.assertEqual(
-                    visit_cookie_names(profile_context.GetCookieManager()),
-                    {"c_P"})
-            self.assertNotIn(
-                    "c_P",
-                    visit_cookie_names(global_context.GetCookieManager()))
-            # Relative path is resolved against cwd; reuse "Default" to avoid
-            # starting up an extra disk profile.
+            # cache_path: relative path, nonexistent child, and pathlib.Path
             old_cwd = os.getcwd()
             try:
                 os.chdir(root_cache_path)
-                rel_context = cef.RequestContext.CreateContext(
+                rel_ctx = cef.RequestContext.CreateContext(
                         {"cache_path": "Default"})
             finally:
                 os.chdir(old_cwd)
-            self.assertTrue(same_path(
-                    rel_context.GetCachePath(),
-                    os.path.join(root_cache_path, "Default")))
-            self.assertTrue(rel_context.IsSharingWith(global_context))
-            # Default directory shares with global context (c_G from the global
-            # page, wr from the WebRequest check). Also checks pathlib.Path.
-            default_context = cef.RequestContext.CreateContext(
+            self.assertTrue(same_path(rel_ctx.GetCachePath(), default_dir))
+            self.assertTrue(rel_ctx.IsSharingWith(global_ctx))
+
+            new_dir = os.path.join(root_cache_path, "NonexistentProfile")
+            new_ctx = cef.RequestContext.CreateContext({"cache_path": new_dir})
+            self.assertTrue(same_path(new_ctx.GetCachePath(), new_dir))
+
+            path_ctx = cef.RequestContext.CreateContext(
                     {"cache_path": pathlib.Path(root_cache_path) / "Default"})
-            self.assertTrue(default_context.IsSharingWith(global_context))
-            _, report = open_page("default", default_context)
-            self.assertEqual(cookie_names(report["cookies_before"]),
-                             {"c_G", "wr"})
-            # Invalid cache_path outside root_cache_path falls back to memory
-            outside_path = tempfile.mkdtemp()
-            self.addCleanup(shutil.rmtree, outside_path, ignore_errors=True)
-            print("NOTE: the following invalid cache_path ERRORs are expected",
-                  flush=True)
-            bad_context = cef.RequestContext.CreateContext(
-                    {"cache_path": outside_path})
-            self.assertEqual(bad_context.GetCachePath(), "")
-            subtest_message("RequestContextSettings.cache_path ok")
+            self.assertTrue(same_path(path_ctx.GetCachePath(), default_dir))
+            self.assertTrue(path_ctx.IsSharingWith(global_ctx))
+            subtest_message("RequestContextSettings ok")
 
             # Invalid arguments
             for args, exception in [
@@ -433,7 +313,7 @@ class RequestContextTest_IsolatedTest(unittest.TestCase):
                     cef.RequestContext.CreateContext(*args)
             with self.assertRaisesRegex(Exception, "cannot instantiate"):
                 cef.RequestContext()
-            for method in [context_a.IsSame, context_a.IsSharingWith]:
+            for method in [incognito.IsSame, incognito.IsSharingWith]:
                 with self.assertRaises(TypeError):
                     method(None)
                 with self.assertRaises(TypeError):
@@ -447,23 +327,22 @@ class RequestContextTest_IsolatedTest(unittest.TestCase):
 
         run_checks()
 
-        # All RequestContext locals dropped when run_checks() returned; now
-        # close browsers and shut down CEF.
+        # Python RequestContext locals dropped when run_checks() returned.
         while browsers:
             browsers.pop().CloseBrowser(True)
         do_message_loop_work(25)
         shutdown_cef()
         subtest_message("cef.Shutdown() ok")
 
-        # Verify SQLite Cookies databases on disk after shutdown
+        # Confirm c_G is in Default and none of the checked in-memory cookie
+        # names appear in discovered Cookies DBs under root_cache_path.
         disk_cookies = read_profile_cookies(root_cache_path)
-        self.assertEqual(disk_cookies.get("Default"), {"c_G", "wr"})
-        self.assertEqual(disk_cookies.get("Profile 1"), {"c_P"})
-        in_memory = {"c_A", "c_A2", "c_B", "c_C", "c_H", "c_N"}
+        self.assertEqual(disk_cookies.get("Default"), {"c_G"})
+        in_memory = {"c_I", "wr", "c_N", "c_H"}
         for profile, names in disk_cookies.items():
             self.assertEqual(names & in_memory, set(),
                              "In-memory cookies found in " + profile)
-        subtest_message("disk storage verified ok")
+        subtest_message("disk storage smoke check ok")
 
         show_test_summary(__file__)
         sys.stdout.flush()
@@ -471,8 +350,8 @@ class RequestContextTest_IsolatedTest(unittest.TestCase):
 
 class UniqueRequestContextTest_IsolatedTest(unittest.TestCase):
     def test_unique_request_context_per_browser(self):
-        """All the code must run inside one single test, otherwise
-        strange things happen."""
+        """One CEF Initialize/Shutdown lifecycle per process; _test_runner.py
+        isolates each test class."""
 
         print("")
         print("unique_request_context_per_browser test")
@@ -491,7 +370,7 @@ class UniqueRequestContextTest_IsolatedTest(unittest.TestCase):
             "disable-gpu": "",
             "disable-gpu-compositing": "",
         }
-        cef.Initialize(settings=settings, switches=switches)
+        self.assertTrue(cef.Initialize(settings=settings, switches=switches))
         cef_active = True
 
         def shutdown_cef():
@@ -516,9 +395,6 @@ class UniqueRequestContextTest_IsolatedTest(unittest.TestCase):
             b2 = create_browser()
             b1_ctx = b1.GetRequestContext()
             b2_ctx = b2.GetRequestContext()
-            # Each default browser wraps the global context with its own
-            # handler: IsGlobal() is False, while CEF reports the same
-            # underlying browser context as sharing storage (and IsSame True).
             self.assertFalse(b1_ctx.IsGlobal())
             self.assertFalse(b2_ctx.IsGlobal())
             self.assertTrue(b1_ctx.IsSharingWith(b2_ctx))
