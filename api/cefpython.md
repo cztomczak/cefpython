@@ -54,11 +54,20 @@ of code.
 | [settings](BrowserSettings.md) | [BrowserSettings](BrowserSettings.md) |
 | url | string |
 | window_title | string |
+| request_context | [RequestContext](RequestContext.md) |
 | __Return__ | [Browser](Browser.md) |
 
 All parameters are optional.
 
 This function can only be called on the UI thread.
+
+If the "request_context" parameter is not given the browser is created in
+the global request context, or in a context that shares its storage with it,
+see [unique_request_context_per_browser](ApplicationSettings.md#unique_request_context_per_browser).
+Data such as cookies and localStorage is then stored on disk. To create
+a browser in incognito mode pass a context that was created by
+[RequestContext](RequestContext.md).CreateContext(). Popups of the browser are
+created in the same context.
 
 Returns None if cef.Initialize() was not called or returned False.
 

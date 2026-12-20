@@ -6,7 +6,11 @@
 Class used for managing cookies. The methods of this class may be called on
 any thread unless otherwise indicated.
 
-Use the `CookieManager.GetGlobalManager` static method to obtain an instance.
+Use the `CookieManager.GetGlobalManager` static method to obtain the global
+cookie manager. The cookie manager of another
+[RequestContext](RequestContext.md), such as an in-memory one used for
+[incognito mode](RequestContext.md#incognito-mode), or of a browser, is
+returned by RequestContext.[GetCookieManager](RequestContext.md#getcookiemanager).
 
 TODO: in upstream CEF some methods here have a callback parameter
 that when non-NULL will execute asynchronously on the IO thread
@@ -37,6 +41,10 @@ Returns the global cookie manager. Cookies with an expiry date are stored
 on disk under
 [ApplicationSettings](ApplicationSettings.md).root_cache_path, see
 [cache_path](ApplicationSettings.md#cache_path).
+
+This is not the cookie manager of the browsers that were created with another
+[RequestContext](RequestContext.md), nor of a browser that is in incognito
+mode. For these use RequestContext.[GetCookieManager](RequestContext.md#getcookiemanager).
 
 Description from upstream CEF (the storage description is outdated):
 > Returns the global cookie manager. By default data will be stored at
