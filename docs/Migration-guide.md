@@ -52,6 +52,7 @@ Table of contents:
 * [v66.1+ Navigation urls passed to CreateBrowserSync or LoadUrl methods need to be encoded by app code](#v661-navigation-urls-passed-to-createbrowsersync-or-loadurl-methods-need-to-be-encoded-by-app-code)
 * [v67+ Do not call the 'WindowUtils.OnSize' function](#v67-do-not-call-the-windowutilsonsize-function)
 * [v147+ Removed and changed APIs](#v147-removed-and-changed-apis)
+* [v147+ Browser data is stored on disk, incognito mode](#v147-browser-data-is-stored-on-disk-incognito-mode)
 
 
 ## v49+ Distribution packages
@@ -518,13 +519,13 @@ most important application-facing changes are:
 | `LifespanHandler.OnBeforePopup(browser, frame, ...)` | A `popup_id` argument was added. |
 | `RequestHandler.GetAuthCredentials(browser, frame, ...)` | The `frame` argument was replaced by `origin_url`. |
 | `RequestHandler.CanGetCookies(browser, frame, request)` / `CanSetCookie(browser, frame, request, cookie)` | Replaced by `CanSendCookie(browser, frame, request, cookie)` and `CanSaveCookie(browser, frame, request, response, cookie)`. |
-| `RequestHandler.GetCookieManager` | Removed upstream, custom cookie managers are not supported. Use `CookieManager.GetGlobalManager()`. |
+| `RequestHandler.GetCookieManager` | Removed upstream. A browser can have its own cookie manager by creating it in its own [request context](../api/RequestContext.md), see [RequestContext.GetCookieManager()](../api/RequestContext.md#getcookiemanager). Use `CookieManager.GetGlobalManager()` for the global one. |
 | `RequestHandler.OnBeforePluginLoad` and `OnPluginCrashed` | Removed. |
 | `RequestHandler.OnQuotaRequest` | Removed upstream. CEF now handles disk-quota permission prompts through `CefPermissionHandler.OnShowPermissionPrompt` with `CEF_PERMISSION_TYPE_DISK_QUOTA`. This API is not yet exposed by CEF Python and does not provide the requested quota size. |
 | `RequestHandler.OnProtocolExecution` | `allow_execution_out[0]` is now honored. Previously, OS execution was always allowed whenever the callback was invoked, regardless of this value. |
 | `RequestHandler.OnRendererProcessTerminated(browser, status)` | `error_code` and `error_string` arguments were added. New `status` values: `TS_PROCESS_OOM`, `TS_LAUNCH_FAILED` and `TS_INTEGRITY_FAILURE`. |
 | `ResourceHandler.CanGetCookie(cookie)` / `CanSetCookie(cookie)` | Removed upstream. Use `RequestHandler.CanSendCookie` / `CanSaveCookie` instead. |
-| `CookieManager.GetBlockingManager`, `CreateManager`, `SetSupportedSchemes`, and `SetStoragePath` | Removed; use `CookieManager.GetGlobalManager()` and configure persistence through application settings. |
+| `CookieManager.GetBlockingManager`, `CreateManager`, `SetSupportedSchemes`, and `SetStoragePath` | Removed. Use `CookieManager.GetGlobalManager()` for the global cookie manager and configure its persistence through application settings. A separate cookie manager has its own [request context](../api/RequestContext.md): the `cache_path` of its [settings](../api/RequestContextSettings.md) replaces `SetStoragePath`, `cookieable_schemes_list` replaces `SetSupportedSchemes`, and `cookieable_schemes_exclude_defaults` without a list replaces `GetBlockingManager`. |
 | `RenderHandler.GetScreenRect(browser, rect_out)` | Removed upstream. Implement the new `RenderHandler.GetScreenInfo(browser, screen_info_out)` callback and set the `rect` (and optionally `available_rect`) key instead. If no rectangle is provided, CEF falls back to `GetViewRect`. |
 | `RenderHandler.OnScrollOffsetChanged(browser)` | `x` and `y` arguments were added. Existing callbacks must accept them, otherwise a `TypeError` is raised. |
 | `PaintBuffer.GetString(mode, origin)` | Removed; it was deprecated. Use `PaintBuffer.GetBytes(mode, origin)`, which takes the same arguments. |
@@ -539,7 +540,7 @@ Passing a removed setting raises an "Invalid appSettings key" or
 
 | v66 setting | Type | v147 replacement or status |
 | --- | --- | --- |
-| `accept_language_list` | Application and browser | Removed; not yet exposed by CEF Python for CEF 147. |
+| `accept_language_list` | Application and browser | Removed. In CEF 147 it is a [request context setting](../api/RequestContextSettings.md#accept_language_list). CEF Python does not expose it as an application setting. |
 | `auto_zooming` | Application | Removed. Chromium already scales pages for the display DPI. For a fixed zoom level, call [Browser.SetZoomLevel()](../api/Browser.md#setzoomlevel), for example from [LoadHandler.OnLoadingStateChange](../api/LoadHandler.md#onloadingstatechange). |
 | `ignore_certificate_errors` | Application | Removed. |
 | `net_security_expiration_enabled` | Application | Removed upstream. |
@@ -554,3 +555,35 @@ Passing a removed setting raises an "Invalid appSettings key" or
 | `plugins_disabled` | Browser | Removed. |
 | `universal_access_from_file_urls_allowed` | Browser | Removed. |
 | `web_security_disabled` | Browser | Removed. |
+
+
+## v147+ Browser data is stored on disk, incognito mode
+
+In v66 an empty `cache_path` made the global request context an in-memory one,
+so cookies, localStorage and the other data of the browsers were lost when the
+application exited, like in the incognito mode of a browser. This is no longer
+the case. Since CEF 128 removed the old "Alloy" runtime bootstrap, the global
+request context is always the "Default" profile in `root_cache_path`, also when
+`cache_path` is empty, and the description of `CefSettings.cache_path` in the
+CEF headers is outdated. Cookies with an expiry date, localStorage, IndexedDB,
+the HTTP cache and the history of the browsers are kept between runs, and with
+the default `root_cache_path` they are shared with other CEF applications.
+See [cache_path](../api/ApplicationSettings.md#cache_path) and
+[root_cache_path](../api/ApplicationSettings.md#root_cache_path).
+
+To create a browser in incognito mode, create a
+[RequestContext](../api/RequestContext.md) without a `cache_path` and pass it to
+`CreateBrowserSync()`:
+
+```python
+context = cef.RequestContext.CreateContext()
+browser = cef.CreateBrowserSync(url="https://www.example.com/",
+                                request_context=context)
+```
+
+Keep a reference to the context for as long as its session is needed.
+`CookieManager.GetGlobalManager()` and `WebRequest.Create()` without a
+`request_context` use the global context, which is not in incognito mode.
+Several instances of an application cannot run with the same
+`root_cache_path`, even in incognito mode. See
+[Incognito mode](../api/RequestContext.md#incognito-mode) for the details.

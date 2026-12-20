@@ -113,6 +113,7 @@ at this moment.
  * [BrowserSettings](api/BrowserSettings.md#browser-settings) dictionary
  * [CommandLineSwitches](api/CommandLineSwitches.md#command-line-switches) dictionary
  * [PdfPrintSettings](api/PdfPrintSettings.md#pdf-print-settings) dictionary
+ * [RequestContextSettings](api/RequestContextSettings.md#request-context-settings) dictionary
 
 
 #### Classes and objects
@@ -128,6 +129,7 @@ at this moment.
  * [JavascriptCallback](api/JavascriptCallback.md#javascriptcallback-object) object
  * [PaintBuffer](api/PaintBuffer.md#paintbuffer-object) object
  * [Request](api/Request.md#request-class) class
+ * [RequestContext](api/RequestContext.md#requestcontext-class) class
  * [Response](api/Response.md#response-object) object
  * [WebRequest](api/WebRequest.md#webrequest-class) class
  * [WindowInfo](api/WindowInfo.md#windowinfo-class) class
@@ -217,6 +219,7 @@ at this moment.
   * [GetMainFrame](api/Browser.md#getmainframe)
   * [GetOpenerWindowHandle](api/Browser.md#getopenerwindowhandle)
   * [GetOuterWindowHandle](api/Browser.md#getouterwindowhandle)
+  * [GetRequestContext](api/Browser.md#getrequestcontext)
   * [GetSetting](api/Browser.md#getsetting)
   * [GetUrl](api/Browser.md#geturl)
   * [GetUserData](api/Browser.md#getuserdata)
@@ -537,6 +540,20 @@ at this moment.
   * [SetFlags](api/Request.md#setflags)
   * [GetFirstPartyForCookies](api/Request.md#getfirstpartyforcookies)
   * [SetFirstPartyForCookies](api/Request.md#setfirstpartyforcookies)
+* [Request context settings](api/RequestContextSettings.md#request-context-settings)
+  * [accept_language_list](api/RequestContextSettings.md#accept_language_list)
+  * [cache_path](api/RequestContextSettings.md#cache_path)
+  * [cookieable_schemes_exclude_defaults](api/RequestContextSettings.md#cookieable_schemes_exclude_defaults)
+  * [cookieable_schemes_list](api/RequestContextSettings.md#cookieable_schemes_list)
+  * [persist_session_cookies](api/RequestContextSettings.md#persist_session_cookies)
+* [RequestContext (class)](api/RequestContext.md#requestcontext-class)
+  * [GetGlobalContext](api/RequestContext.md#getglobalcontext)
+  * [CreateContext](api/RequestContext.md#createcontext)
+  * [IsSame](api/RequestContext.md#issame)
+  * [IsSharingWith](api/RequestContext.md#issharingwith)
+  * [IsGlobal](api/RequestContext.md#isglobal)
+  * [GetCachePath](api/RequestContext.md#getcachepath)
+  * [GetCookieManager](api/RequestContext.md#getcookiemanager)
 * [RequestHandler (interface)](api/RequestHandler.md#requesthandler-interface)
   * [GetAuthCredentials](api/RequestHandler.md#getauthcredentials)
   * [GetResourceHandler](api/RequestHandler.md#getresourcehandler)

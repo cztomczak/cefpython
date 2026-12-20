@@ -483,6 +483,10 @@ cdef class PyBrowser:
         else:
             return self.GetWindowHandle()
 
+    cpdef PyRequestContext GetRequestContext(self):
+        return CreatePyRequestContext(
+                self.GetCefBrowserHost().get().GetRequestContext())
+
     cpdef py_string GetUrl(self):
         return self.GetMainFrame().GetUrl()
 
