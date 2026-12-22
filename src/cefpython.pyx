@@ -266,8 +266,6 @@ from cef_request_handler cimport *
 from cef_request cimport *
 from cef_cookie cimport *
 from cef_string_visitor cimport *
-# noinspection PyUnresolvedReferences
-cimport cef_cookie_manager_namespace
 from cookie_visitor cimport *
 from string_visitor cimport *
 from pdf_print_callback cimport *
