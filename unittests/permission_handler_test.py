@@ -276,25 +276,19 @@ class PermissionHandlerTest_IsolatedTest(unittest.TestCase):
         sys.stdout.flush()
 
     def check_constants(self):
-        types = [getattr(cef, name) for name in dir(cef)
-                 if name.startswith("CEF_PERMISSION_TYPE_")
-                 and name != "CEF_PERMISSION_TYPE_NONE"]
-        # Each permission type is a flag of its own
-        self.assertGreaterEqual(len(types), 29)
-        self.assertEqual(len(set(types)), len(types))
-        for value in types:
-            self.assertEqual(bin(value).count("1"), 1)
-        self.assertEqual(cef.CEF_PERMISSION_TYPE_NONE, 0)
-        self.assertEqual(cef.CEF_PERMISSION_TYPE_DISK_QUOTA, 1 << 6)
-        self.assertEqual(cef.CEF_PERMISSION_TYPE_NOTIFICATIONS, 1 << 15)
-        self.assertEqual(cef.CEF_PERMISSION_TYPE_SENSORS, 1 << 28)
-        self.assertEqual(
-            [cef.CEF_MEDIA_PERMISSION_NONE,
-             cef.CEF_MEDIA_PERMISSION_DEVICE_AUDIO_CAPTURE,
-             cef.CEF_MEDIA_PERMISSION_DEVICE_VIDEO_CAPTURE,
-             cef.CEF_MEDIA_PERMISSION_DESKTOP_AUDIO_CAPTURE,
-             cef.CEF_MEDIA_PERMISSION_DESKTOP_VIDEO_CAPTURE], [0, 1, 2, 4, 8])
-        self.assertEqual([ACCEPT, DENY, DISMISS, IGNORE], [0, 1, 2, 3])
+        # The values come from the CEF headers and can change with a CEF
+        # upgrade, so only what holds for any version is checked.
+        for prefix in ["CEF_PERMISSION_TYPE_", "CEF_MEDIA_PERMISSION_"]:
+            none = prefix + "NONE"
+            self.assertEqual(getattr(cef, none), 0)
+            flags = [getattr(cef, name) for name in dir(cef)
+                     if name.startswith(prefix) and name != none]
+            # Each one is a flag of its own
+            self.assertTrue(flags)
+            self.assertEqual(len(set(flags)), len(flags))
+            for value in flags:
+                self.assertEqual(bin(value).count("1"), 1)
+        self.assertEqual(len({ACCEPT, DENY, DISMISS, IGNORE}), 4)
         self.assertFalse(hasattr(cef, "CEF_PERMISSION_RESULT_NUM_VALUES"))
 
     def run_case(self, case):
@@ -543,9 +537,12 @@ class PermissionHandler(object):
         if mode in results:
             callback.Continue(results[mode])
         elif mode == "invalid":
-            # CEF_PERMISSION_RESULT_NUM_VALUES is 4, which CEF does not
-            # accept. It would leave the prompt unresolved.
-            for value in [-1, 4, 1 << 32, "0", None]:
+            # CEF does not accept CEF_PERMISSION_RESULT_NUM_VALUES, the value
+            # after the last result. It would leave the prompt unresolved.
+            # False and 0.0 compare equal to a result, but are not one.
+            num_values = max(results.values()) + 1
+            for value in [-1, num_values, 1 << 32, "0", None, False, True,
+                          0.0]:
                 try:
                     callback.Continue(value)
                 except ValueError:

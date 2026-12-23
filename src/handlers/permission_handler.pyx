@@ -114,7 +114,10 @@ cdef class PyPermissionPromptCallback:
     cpdef py_void Continue(self, object result):
         # CEF_PERMISSION_RESULT_NUM_VALUES and anything above would hit
         # a DCHECK in CEF and leave the prompt unresolved in a release build.
-        if result not in g_permissionResults:
+        # A bool or a float compares equal to a result, so check the type too:
+        # ACCEPT is 0, Continue(False) would grant the permission.
+        if (not isinstance(result, int) or isinstance(result, bool)
+                or result not in g_permissionResults):
             raise ValueError("PermissionPromptCallback.Continue() failed:"
                              " result is not one of the"
                              " CEF_PERMISSION_RESULT_* constants: "

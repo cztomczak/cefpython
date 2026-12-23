@@ -20,94 +20,16 @@ The "enable-media-stream" command line switch grants all media access requests a
 
 
 Table of contents:
+* [Callbacks](#callbacks)
+  * [OnRequestMediaAccessPermission](#onrequestmediaaccesspermission)
+  * [OnShowPermissionPrompt](#onshowpermissionprompt)
+  * [OnDismissPermissionPrompt](#ondismisspermissionprompt)
 * [MediaAccessCallback](#mediaaccesscallback)
   * [Continue](#continue)
   * [Cancel](#cancel)
 * [PermissionPromptCallback](#permissionpromptcallback)
   * [Continue](#continue-1)
-* [Callbacks](#callbacks)
-  * [OnRequestMediaAccessPermission](#onrequestmediaaccesspermission)
-  * [OnShowPermissionPrompt](#onshowpermissionprompt)
-  * [OnDismissPermissionPrompt](#ondismisspermissionprompt)
 * [Constants](#constants)
-
-
-## MediaAccessCallback
-
-Callback interface used for asynchronous continuation of media access
-permission requests.
-
-The methods of this object can be called on any thread, also after
-OnRequestMediaAccessPermission has returned.
-
-If you return True from OnRequestMediaAccessPermission and release the
-callback without calling any of its methods, the request is denied.
-
-
-### Continue
-
-| Parameter | Type |
-| --- | --- |
-| allowed_permissions | int |
-| __Return__ | void |
-
-Allow or deny media access. |allowed_permissions| is a combination of the
-CEF_MEDIA_PERMISSION_* constants. Pass CEF_MEDIA_PERMISSION_NONE to deny.
-
-A request from getUserMedia() (CEF_MEDIA_PERMISSION_DEVICE_AUDIO_CAPTURE
-and/or CEF_MEDIA_PERMISSION_DEVICE_VIDEO_CAPTURE is set in
-|requested_permissions|) must be answered with exactly the permissions that
-were requested, or with CEF_MEDIA_PERMISSION_NONE. Any other combination
-makes the request fail. A getDisplayMedia() request
-(CEF_MEDIA_PERMISSION_DESKTOP_VIDEO_CAPTURE) must always include video.
-
-
-### Cancel
-
-| | |
-| --- | --- |
-| __Return__ | void |
-
-Cancel the media access request. The same as calling Continue() with
-CEF_MEDIA_PERMISSION_NONE.
-
-
-## PermissionPromptCallback
-
-Callback interface used for asynchronous continuation of permission prompts.
-
-The method of this object can be called on any thread, also after
-OnShowPermissionPrompt has returned. Calling it after the prompt was
-dismissed, see [OnDismissPermissionPrompt](#ondismisspermissionprompt), has no
-effect.
-
-
-### Continue
-
-| Parameter | Type |
-| --- | --- |
-| result | int |
-| __Return__ | void |
-
-Complete the permission request with |result|, one of:
-
-* CEF_PERMISSION_RESULT_ACCEPT: Accept the request as an explicit user
-  action. The page's promise resolves with "granted".
-* CEF_PERMISSION_RESULT_DENY: Deny the request as an explicit user action.
-  The page's promise resolves with "denied", or is rejected, depending on
-  the API.
-* CEF_PERMISSION_RESULT_DISMISS: Dismiss the request as an explicit user
-  action. The permission stays "default".
-* CEF_PERMISSION_RESULT_IGNORE: Ignore the request. The permission stays
-  "default".
-
-Note that returning False from OnShowPermissionPrompt is not the same as
-calling Continue() with CEF_PERMISSION_RESULT_IGNORE. In the first case the
-page's promise stays pending. In the second case it is resolved, and a page
-usually sees "default".
-
-A result that is not one of the CEF_PERMISSION_RESULT_* constants raises
-ValueError.
 
 
 ## Callbacks
@@ -210,6 +132,85 @@ PermissionPromptCallback.Continue(), or CEF_PERMISSION_RESULT_IGNORE if the
 prompt was dismissed for other reasons such as navigation or browser closure.
 This method is called also when Continue() was the reason. It will not be
 called if OnShowPermissionPrompt returned False for |prompt_id|.
+
+
+## MediaAccessCallback
+
+Callback interface used for asynchronous continuation of media access
+permission requests.
+
+The methods of this object can be called on any thread, also after
+OnRequestMediaAccessPermission has returned.
+
+If you return True from OnRequestMediaAccessPermission and release the
+callback without calling any of its methods, the request is denied.
+
+
+### Continue
+
+| Parameter | Type |
+| --- | --- |
+| allowed_permissions | int |
+| __Return__ | void |
+
+Allow or deny media access. |allowed_permissions| is a combination of the
+CEF_MEDIA_PERMISSION_* constants. Pass CEF_MEDIA_PERMISSION_NONE to deny.
+
+A request from getUserMedia() (CEF_MEDIA_PERMISSION_DEVICE_AUDIO_CAPTURE
+and/or CEF_MEDIA_PERMISSION_DEVICE_VIDEO_CAPTURE is set in
+|requested_permissions|) must be answered with exactly the permissions that
+were requested, or with CEF_MEDIA_PERMISSION_NONE. Any other combination
+makes the request fail. A getDisplayMedia() request
+(CEF_MEDIA_PERMISSION_DESKTOP_VIDEO_CAPTURE) must always include video.
+
+
+### Cancel
+
+| | |
+| --- | --- |
+| __Return__ | void |
+
+Cancel the media access request. The same as calling Continue() with
+CEF_MEDIA_PERMISSION_NONE.
+
+
+## PermissionPromptCallback
+
+Callback interface used for asynchronous continuation of permission prompts.
+
+The method of this object can be called on any thread, also after
+OnShowPermissionPrompt has returned. Calling it after the prompt was
+dismissed, see [OnDismissPermissionPrompt](#ondismisspermissionprompt), has no
+effect.
+
+
+### Continue
+
+| Parameter | Type |
+| --- | --- |
+| result | int |
+| __Return__ | void |
+
+Complete the permission request with |result|, one of:
+
+* CEF_PERMISSION_RESULT_ACCEPT: Accept the request as an explicit user
+  action. The page's promise resolves with "granted".
+* CEF_PERMISSION_RESULT_DENY: Deny the request as an explicit user action.
+  The page's promise resolves with "denied", or is rejected, depending on
+  the API.
+* CEF_PERMISSION_RESULT_DISMISS: Dismiss the request as an explicit user
+  action. The permission stays "default".
+* CEF_PERMISSION_RESULT_IGNORE: Ignore the request. The permission stays
+  "default".
+
+Note that returning False from OnShowPermissionPrompt is not the same as
+calling Continue() with CEF_PERMISSION_RESULT_IGNORE. In the first case the
+page's promise stays pending. In the second case it is resolved, and a page
+usually sees "default".
+
+A result that is not one of the CEF_PERMISSION_RESULT_* constants raises
+ValueError. So does a bool: CEF_PERMISSION_RESULT_ACCEPT is 0, so False would
+otherwise grant the permission.
 
 
 ## Constants
