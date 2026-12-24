@@ -279,6 +279,9 @@ cdef class PyBrowser:
             # FocusHandler
             self.allowedClientCallbacks += ["OnTakeFocus", "OnSetFocus",
                                             "OnGotFocus"]
+            # PermissionHandler
+            self.allowedClientCallbacks += ["OnRequestMediaAccessPermission",
+                    "OnShowPermissionPrompt", "OnDismissPermissionPrompt"]
 
         if name not in self.allowedClientCallbacks:
             raise Exception("Browser.SetClientCallback() failed: unknown "
