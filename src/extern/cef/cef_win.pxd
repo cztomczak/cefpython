@@ -2,8 +2,6 @@
 # All rights reserved. Licensed under BSD 3-clause license.
 # Project website: https://github.com/cztomczak/cefpython
 
-include "compile_time_constants.pxi"
-
 # noinspection PyUnresolvedReferences
 from windows cimport HWND, HINSTANCE, HCURSOR
 from cef_string cimport CefString

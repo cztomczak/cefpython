@@ -95,8 +95,6 @@
 # Includes being made in other .pyx files are allowed to help
 # IDE completion, but will be removed during cython compilation.
 
-include "compile_time_constants.pxi"
-
 # -----------------------------------------------------------------------------
 # IMPORTS
 
