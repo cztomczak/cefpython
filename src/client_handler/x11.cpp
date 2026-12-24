@@ -63,9 +63,8 @@ void SetX11WindowBounds(CefRefPtr<CefBrowser> browser,
                         "handle (windowless browser?), skipping";
         return;
     }
-    // cef_get_xdisplay() is NULL off the UI thread (cef_types_linux.h; the
-    // assert above is compiled out in release builds) and on any thread when
-    // the app selects a non-X11 Ozone backend with no X server.
+    // cef_get_xdisplay() is NULL off the UI thread (cef_types_linux.h) and on
+    // any thread when the app selects a non-X11 Ozone backend with no X server.
     // XConfigureWindow(NULL, ...) segfaults (verified), so no-op instead.
     ::Display* xdisplay = cef_get_xdisplay();
     if (!xdisplay) {

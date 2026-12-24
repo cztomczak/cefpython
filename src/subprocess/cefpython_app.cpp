@@ -15,7 +15,6 @@
 #endif  // OS_WIN
 
 #include "cefpython_app.h"
-#include "util.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "include/base/cef_bind.h"
 #include "include/base/cef_logging.h"

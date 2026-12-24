@@ -4,7 +4,6 @@
 
 #pragma once
 #include "include/cef_v8.h"
-#include "util.h"
 
 class CefPythonApp;
 
