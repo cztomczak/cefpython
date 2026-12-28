@@ -65,6 +65,14 @@ behind, or several instances must run concurrently, set `root_cache_path` to a
 new temporary directory and delete it after
 [cefpython](cefpython.md).Shutdown().
 
+On Windows, CEF still holds open file handles in `root_cache_path` after
+`cefpython.Shutdown()` until the process exits
+([#792](https://github.com/cztomczak/cefpython/issues/792),
+[chromiumembedded/cef#3726](https://github.com/chromiumembedded/cef/issues/3726)).
+Production apps can clean up from a separate helper process after exit, or
+remove stale temp directories on next startup (skipping ones in use by other
+running instances).
+
 See [examples/incognito.py](../examples/incognito.py) for a complete example
 using an in-memory request context with a temporary `root_cache_path`.
 

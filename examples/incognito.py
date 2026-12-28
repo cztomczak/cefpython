@@ -16,8 +16,10 @@ import tempfile
 @contextlib.contextmanager
 def temp_root_cache():
     # CEF still writes installation state and a process singleton lock to
-    # root_cache_path. A temporary directory leaves nothing behind and lets
-    # multiple instances run at the same time.
+    # root_cache_path. A temporary directory lets multiple instances run at
+    # the same time. On Windows, a few non-sensitive CEF files may stay locked
+    # after Shutdown() (chromiumembedded/cef#3726, cefpython#792); all
+    # unlocked files are removed and no incognito session data is left behind.
     path = tempfile.mkdtemp(prefix="cefpython_incognito_")
     try:
         yield path
