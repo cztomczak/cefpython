@@ -5,8 +5,6 @@
 # Circular imports are allowed in form "cimport ...",
 # but won't work if you do "from ... cimport *".
 
-include "compile_time_constants.pxi"
-
 from cef_types cimport CefSettings
 from cef_ptr cimport CefRefPtr
 from libcpp cimport bool as cpp_bool

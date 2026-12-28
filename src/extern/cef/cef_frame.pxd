@@ -2,8 +2,6 @@
 # All rights reserved. Licensed under BSD 3-clause license.
 # Project website: https://github.com/cztomczak/cefpython
 
-include "compile_time_constants.pxi"
-
 from cef_string cimport CefString
 from libcpp cimport bool as cpp_bool
 from cef_ptr cimport CefRefPtr

@@ -11,6 +11,7 @@
 
 include "cefpython.pyx"
 include "utils.pyx"
+from libc.limits cimport INT_MIN, INT_MAX
 from libc.stdint cimport int64_t, uint32_t
 
 # -----------------------------------------------------------------------------
