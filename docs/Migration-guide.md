@@ -520,7 +520,7 @@ most important application-facing changes are:
 | `RequestHandler.CanGetCookies(browser, frame, request)` / `CanSetCookie(browser, frame, request, cookie)` | Replaced by `CanSendCookie(browser, frame, request, cookie)` and `CanSaveCookie(browser, frame, request, response, cookie)`. |
 | `RequestHandler.GetCookieManager` | Removed upstream, custom cookie managers are not supported. Use `CookieManager.GetGlobalManager()`. |
 | `RequestHandler.OnBeforePluginLoad` and `OnPluginCrashed` | Removed. |
-| `RequestHandler.OnQuotaRequest` | Removed upstream. CEF now handles disk-quota permission prompts through `CefPermissionHandler.OnShowPermissionPrompt` with `CEF_PERMISSION_TYPE_DISK_QUOTA`. This API is not yet exposed by CEF Python and does not provide the requested quota size. |
+| `RequestHandler.OnQuotaRequest` | Removed upstream, with no replacement. Chromium now grants storage quota requests without asking. |
 | `RequestHandler.OnProtocolExecution` | `allow_execution_out[0]` is now honored. Previously, OS execution was always allowed whenever the callback was invoked, regardless of this value. |
 | `RequestHandler.OnRendererProcessTerminated(browser, status)` | `error_code` and `error_string` arguments were added. New `status` values: `TS_PROCESS_OOM`, `TS_LAUNCH_FAILED` and `TS_INTEGRITY_FAILURE`. |
 | `ResourceHandler.CanGetCookie(cookie)` / `CanSetCookie(cookie)` | Removed upstream. Use `RequestHandler.CanSendCookie` / `CanSaveCookie` instead. |

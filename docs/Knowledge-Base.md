@@ -233,8 +233,10 @@ release perform the following steps:
 
 ## How to capture Audio and Video in HTML5?
 
-To be able to use the getUserMedia() function you need to set the
-"enable-media-stream" switch.
+By default a request from getUserMedia() is denied. To decide which pages can
+use the camera and the microphone implement
+[PermissionHandler.OnRequestMediaAccessPermission](../api/PermissionHandler.md#onrequestmediaaccesspermission).
+To allow all requests without a handler set the "enable-media-stream" switch.
 See [api/Command line switches](../api/CommandLineSwitches.md) document.
 
 

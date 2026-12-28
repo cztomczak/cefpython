@@ -46,6 +46,7 @@
  * [KeyboardHandler](KeyboardHandler.md#keyboardhandler-interface)
  * [LifespanHandler](LifespanHandler.md#lifespanhandler-interface)
  * [LoadHandler](LoadHandler.md#loadhandler-interface)
+ * [PermissionHandler](PermissionHandler.md#permissionhandler-interface)
  * [RenderHandler](RenderHandler.md#renderhandler-interface)
  * [RequestHandler](RequestHandler.md#requesthandler-interface)
  * [ResourceHandler](ResourceHandler.md#resourcehandler-interface)

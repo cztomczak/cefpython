@@ -264,8 +264,6 @@ from cef_request_handler cimport *
 from cef_request cimport *
 from cef_cookie cimport *
 from cef_string_visitor cimport *
-# noinspection PyUnresolvedReferences
-cimport cef_cookie_manager_namespace
 from cookie_visitor cimport *
 from string_visitor cimport *
 from pdf_print_callback cimport *
@@ -281,6 +279,7 @@ from cef_request_context_handler cimport *
 from request_context_handler cimport *
 from cef_dialog_handler cimport *
 from cef_jsdialog_handler cimport *
+from cef_permission_handler cimport *
 from cef_path_util cimport *
 from cef_drag_data cimport *
 from cef_image cimport *
@@ -371,6 +370,7 @@ include "handlers/javascript_dialog_handler.pyx"
 include "handlers/keyboard_handler.pyx"
 include "handlers/lifespan_handler.pyx"
 include "handlers/load_handler.pyx"
+include "handlers/permission_handler.pyx"
 include "handlers/render_handler.pyx"
 include "handlers/resource_handler.pyx"
 include "handlers/request_handler.pyx"
