@@ -26,11 +26,10 @@ You cannot instantiate the RequestContext class directly, use its static
 methods instead: `cefpython.RequestContext.GetGlobalContext()` and
 `cefpython.RequestContext.CreateContext()`.
 
-By default all browsers use the global request context, or a context that
-shares its storage, see
+By default all browsers use the global request context. To use another
+context pass it in the `request_context` parameter of
+[cefpython](cefpython.md).CreateBrowserSync(). See also
 [unique_request_context_per_browser](ApplicationSettings.md#unique_request_context_per_browser).
-To use another context pass it in the `request_context` parameter of
-[cefpython](cefpython.md).CreateBrowserSync().
 
 Browser objects with different request contexts will never be hosted in the
 same render process. Browser objects with the same request context may or may
@@ -55,18 +54,19 @@ CEF applications.
 A request context created with an empty `cache_path` is in "incognito mode":
 its cookies, HTTP cache, browsing history and HTML5 databases are kept in
 memory only, and are discarded when the context is released. Each such context
-is isolated from the global context and from all other contexts. In v66 this is
-what an empty application `cache_path` did to the global context.
+is isolated from the global context and from all other contexts.
 
-```python
-from cefpython3 import cefpython as cef
+Note that this does not stop CEF from using `root_cache_path`. Without a custom
+`root_cache_path`, CEF still writes installation-specific data, creates its
+"Default" profile directory, and holds a process singleton lock in the shared
+default directory on disk, which prevents multiple instances of an application
+from running at the same time. If the application must not leave anything
+behind, or several instances must run concurrently, set `root_cache_path` to a
+new temporary directory and delete it after
+[cefpython](cefpython.md).Shutdown().
 
-cef.Initialize()
-context = cef.RequestContext.CreateContext()
-browser = cef.CreateBrowserSync(url="https://www.example.com/",
-                                request_context=context)
-cef.MessageLoop()
-```
+See [examples/incognito.py](../examples/incognito.py) for a complete example
+using an in-memory request context with a temporary `root_cache_path`.
 
 Notes:
 
@@ -82,13 +82,6 @@ Notes:
   [WebRequest](WebRequest.md).Create() without the `request_context`
   parameter. Use the context's own [GetCookieManager](#getcookiemanager),
   and pass the context to `WebRequest.Create()`.
-* This does not stop CEF from using `root_cache_path`. CEF still keeps
-  installation-specific data there, creates its "Default" profile directory,
-  and uses it for a process singleton lock, so two instances of an application
-  cannot run with the same `root_cache_path`. If the application must not leave
-  anything behind, or several instances must run at the same time, set
-  `root_cache_path` to a new temporary directory and delete it after
-  [cefpython](cefpython.md).Shutdown().
 
 
 ## Methods

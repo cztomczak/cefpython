@@ -872,13 +872,14 @@ def CreateBrowserSync(windowInfo=None,
                 cefRequestContext)
 
     if not cefBrowser or not cefBrowser.get():
-        Debug("CefBrowser::CreateBrowserSync() failed")
         if pyRequestContext is not None and pyRequestContext.GetCachePath():
             # CEF fails silently when the context is not initialized yet.
-            Error("CreateBrowserSync() failed. A request context with"
-                  " a non-empty cache_path might not be initialized yet,"
-                  " only an in-memory one (empty cache_path) is ready"
-                  " right after RequestContext.CreateContext()")
+            Error("CefBrowser::CreateBrowserSync() failed. A request context"
+                  " with a non-empty cache_path might not be initialized yet;"
+                  " only an in-memory one (empty cache_path) is ready right"
+                  " after RequestContext.CreateContext()")
+        else:
+            Error("CefBrowser::CreateBrowserSync() failed")
         return None
     else:
         Debug("CefBrowser::CreateBrowserSync() succeeded")

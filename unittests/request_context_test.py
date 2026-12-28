@@ -13,9 +13,9 @@ Checked:
     directory, and pathlib.Path; persist_session_cookies is accepted, its
     effect is not verified here).
  4. Invalid argument errors.
- 5. Post-shutdown read-only SQLite check that Default contains c_G and none of
-    the checked in-memory cookie names appear in discovered Cookies DBs under
-    root_cache_path.
+ 5. Post-shutdown read-only SQLite check that Default contains global_cookie
+    and none of the checked in-memory cookie names appear in discovered
+    Cookies DBs under root_cache_path.
  6. unique_request_context_per_browser=True smoke test: default browsers get
     non-global contexts sharing storage, while an explicit in-memory context
     stays isolated. The Python binding does not expose handler identity, so
@@ -53,9 +53,9 @@ var report = {
     cookies_before: document.cookie,
     language: navigator.language
 };
-var tag = query.get("tag");
-if (tag) {
-    document.cookie = "c_" + tag + "=1; max-age=86400; path=/";
+var cookie = query.get("cookie");
+if (cookie) {
+    document.cookie = cookie + "=1; max-age=86400; path=/";
 }
 report.cookies_after = document.cookie;
 fetch("/report?data=" + encodeURIComponent(JSON.stringify(report)));
@@ -96,7 +96,7 @@ class PageHandler(http.server.BaseHTTPRequestHandler):
             body = b"ok"
             content_type = "text/plain"
         elif url.path == "/set-cookie":
-            headers["Set-Cookie"] = "wr=1; Max-Age=86400; Path=/"
+            headers["Set-Cookie"] = "web_request_cookie=1; Max-Age=86400; Path=/"
             body = b"ok"
             content_type = "text/plain"
         elif url.path == "/echo":
@@ -167,13 +167,13 @@ class RequestContextTest_IsolatedTest(unittest.TestCase):
 
         browsers = []
 
-        def open_page(name, context=None, tag=None):
+        def open_page(name, context=None, cookie=None):
             window_info = cef.WindowInfo()
             window_info.SetAsOffscreen(0)
             url = "{base}/page?id={name}".format(base=server.base_url,
                                                  name=name)
-            if tag:
-                url += "&tag=" + tag
+            if cookie:
+                url += "&cookie=" + cookie
             browser = cef.CreateBrowserSync(window_info=window_info, url=url,
                                             request_context=context)
             self.assertIsNotNone(browser, "Failed to create browser " + name)
@@ -217,18 +217,19 @@ class RequestContextTest_IsolatedTest(unittest.TestCase):
             global_ctx = cef.RequestContext.GetGlobalContext()
             self.assertTrue(global_ctx.IsGlobal())
             self.assertTrue(same_path(global_ctx.GetCachePath(), default_dir))
-            g1, report = open_page("g1", tag="G")
+            g1, report = open_page("g1", cookie="global_cookie")
             self.assertEqual(cookie_names(report["cookies_before"]), set())
 
             incognito = cef.RequestContext.CreateContext()
             self.assertEqual(incognito.GetCachePath(), "")
             self.assertFalse(incognito.IsGlobal())
-            i1, report = open_page("i1", incognito, tag="I")
+            i1, report = open_page("i1", incognito, cookie="incognito_cookie")
             self.assertEqual(cookie_names(report["cookies_before"]), set())
 
             # Later default browser still shares storage with global context
             g2, report = open_page("g2")
-            self.assertEqual(cookie_names(report["cookies_before"]), {"c_G"})
+            self.assertEqual(cookie_names(report["cookies_before"]),
+                             {"global_cookie"})
 
             # Browser.GetRequestContext()
             i1_ctx = i1.GetRequestContext()
@@ -243,18 +244,20 @@ class RequestContextTest_IsolatedTest(unittest.TestCase):
 
             # GetCookieManager() and WebRequest.Create(request_context=...)
             self.assertEqual(visit_cookie_names(incognito.GetCookieManager()),
-                             {"c_I"})
+                             {"incognito_cookie"})
             self.assertEqual(
                     visit_cookie_names(cef.CookieManager.GetGlobalManager()),
-                    {"c_G"})
-            self.assertEqual(web_request("/echo", incognito), {"c_I"})
-            self.assertEqual(web_request("/echo"), {"c_G"})
-            self.assertEqual(web_request("/set-cookie", incognito), {"c_I"})
+                    {"global_cookie"})
+            self.assertEqual(web_request("/echo", incognito),
+                             {"incognito_cookie"})
+            self.assertEqual(web_request("/echo"), {"global_cookie"})
+            self.assertEqual(web_request("/set-cookie", incognito),
+                             {"incognito_cookie"})
             self.assertEqual(visit_cookie_names(incognito.GetCookieManager()),
-                             {"c_I", "wr"})
+                             {"incognito_cookie", "web_request_cookie"})
             self.assertEqual(
                     visit_cookie_names(global_ctx.GetCookieManager()),
-                    {"c_G"})
+                    {"global_cookie"})
             subtest_message("GetCookieManager() and WebRequest.Create() ok")
 
             # RequestContextSettings marshaling
@@ -269,15 +272,17 @@ class RequestContextTest_IsolatedTest(unittest.TestCase):
 
             no_cookies = cef.RequestContext.CreateContext(
                     {"cookieable_schemes_exclude_defaults": True})
-            _, report = open_page("no_cookies", no_cookies, tag="N")
+            _, report = open_page("no_cookies", no_cookies,
+                                  cookie="blocked_cookie")
             self.assertEqual(report["cookies_after"], "")
 
             only_http = cef.RequestContext.CreateContext(
                     {"cookieable_schemes_exclude_defaults": True,
                      "cookieable_schemes_list": "http",
                      "persist_session_cookies": True})
-            _, report = open_page("only_http", only_http, tag="H")
-            self.assertEqual(report["cookies_after"], "c_H=1")
+            _, report = open_page("only_http", only_http,
+                                  cookie="http_only_cookie")
+            self.assertEqual(report["cookies_after"], "http_only_cookie=1")
 
             # cache_path: relative path, nonexistent child, and pathlib.Path
             old_cwd = os.getcwd()
@@ -334,11 +339,13 @@ class RequestContextTest_IsolatedTest(unittest.TestCase):
         shutdown_cef()
         subtest_message("cef.Shutdown() ok")
 
-        # Confirm c_G is in Default and none of the checked in-memory cookie
-        # names appear in discovered Cookies DBs under root_cache_path.
+        # Confirm global_cookie is in Default and none of the checked
+        # in-memory cookie names appear in discovered Cookies DBs under
+        # root_cache_path.
         disk_cookies = read_profile_cookies(root_cache_path)
-        self.assertEqual(disk_cookies.get("Default"), {"c_G"})
-        in_memory = {"c_I", "wr", "c_N", "c_H"}
+        self.assertEqual(disk_cookies.get("Default"), {"global_cookie"})
+        in_memory = {"incognito_cookie", "web_request_cookie",
+                     "blocked_cookie", "http_only_cookie"}
         for profile, names in disk_cookies.items():
             self.assertEqual(names & in_memory, set(),
                              "In-memory cookies found in " + profile)
