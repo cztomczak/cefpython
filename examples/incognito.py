@@ -10,6 +10,7 @@ details.
 from cefpython3 import cefpython as cef
 import contextlib
 import shutil
+import sys
 import tempfile
 
 
@@ -30,7 +31,7 @@ def temp_root_cache():
 def main():
     with temp_root_cache() as root_cache_path:
         if not cef.Initialize({"root_cache_path": root_cache_path}):
-            return
+            return 1
         # A request context without a cache_path is in incognito mode. Keep
         # a reference to it for as long as the browser is used.
         context = cef.RequestContext.CreateContext()
@@ -47,4 +48,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())
