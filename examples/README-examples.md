@@ -41,6 +41,9 @@ workarounds.
   to create a screenshot of a web page. The code from this example is
   discussed in great details in Tutorial in the [Off-screen rendering](../docs/Tutorial.md#off-screen-rendering)
   section.
+- [incognito.py](incognito.py) - Create a browser in incognito mode,
+  with its session data kept in memory and a temporary `root_cache_path`
+  removed on exit.
 
 
 ### Snippets

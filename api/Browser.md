@@ -45,6 +45,7 @@ Table of contents:
   * [GetMainFrame](#getmainframe)
   * [GetOpenerWindowHandle](#getopenerwindowhandle)
   * [GetOuterWindowHandle](#getouterwindowhandle)
+  * [GetRequestContext](#getrequestcontext)
   * [GetSetting](#getsetting)
   * [GetUrl](#geturl)
   * [GetUserData](#getuserdata)
@@ -445,6 +446,19 @@ Retrieve the CEF-internal (inner or outer) window handle of the browser that ope
 | __Return__ | windowHandle |
 
 Get the most outer window handle.
+
+
+### GetRequestContext
+
+| | |
+| --- | --- |
+| __Return__ | [RequestContext](RequestContext.md) |
+
+Get the request context that the browser was created with. It is the one
+passed to [cefpython](cefpython.md).CreateBrowserSync(), otherwise the global
+context, or a context that shares its storage with it. Use it to get
+the [cookie manager](RequestContext.md#getcookiemanager) of the browser, or to
+create another browser in the same context.
 
 
 ### GetSetting

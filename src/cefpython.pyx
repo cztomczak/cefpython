@@ -238,7 +238,7 @@ cdef extern from *:
 # noinspection PyUnresolvedReferences
 from cef_types cimport (
     CefSettings, CefBrowserSettings, CefRect, CefSize, CefPoint,
-    CefPdfPrintSettings,
+    CefPdfPrintSettings, CefRequestContextSettings,
     CefKeyEvent, CefMouseEvent, CefScreenInfo,
     PathKey, PK_DIR_EXE, PK_DIR_MODULE,
     cef_log_severity_t,
@@ -346,6 +346,7 @@ include "javascript_callback.pyx"
 include "python_callback.pyx"
 include "request.pyx"
 include "cookie.pyx"
+include "request_context.pyx"
 include "string_visitor.pyx"
 include "pdf_print.pyx"
 include "network_error.pyx"
@@ -736,6 +737,7 @@ def CreateBrowserSync(windowInfo=None,
                       browserSettings=None,
                       navigateUrl="",
                       window_title="",
+                      request_context=None,
                       **kwargs):
     # Alternative names for existing parameters
     if "window_info" in kwargs:
@@ -749,6 +751,13 @@ def CreateBrowserSync(windowInfo=None,
         del kwargs["url"]
     for kwarg in kwargs:
         raise Exception("Invalid argument: "+kwarg)
+
+    cdef PyRequestContext pyRequestContext = None
+    if request_context is not None:
+        if not isinstance(request_context, PyRequestContext):
+            raise TypeError("CreateBrowserSync() failed: request_context"
+                            " must be a RequestContext object")
+        pyRequestContext = request_context
 
     Debug("CreateBrowserSync() called")
     if not g_cef_initialized_successfully:
@@ -829,14 +838,21 @@ def CreateBrowserSync(windowInfo=None,
     # Request context - part 1/2.
     createSharedRequestContext = bool(not g_shared_request_context.get())
     cdef CefRefPtr[CefRequestContext] cefRequestContext
-    cdef CefRefPtr[RequestContextHandler] requestContextHandler =\
-            <CefRefPtr[RequestContextHandler]?>new RequestContextHandler(
-                    cefBrowser)
-    if g_applicationSettings["unique_request_context_per_browser"]:
+    cdef CefRefPtr[RequestContextHandler] requestContextHandler
+    if pyRequestContext is not None:
+        # The request context passed by the app, e.g. an in-memory one.
+        cefRequestContext = pyRequestContext.GetCefRequestContext()
+    elif g_applicationSettings["unique_request_context_per_browser"]:
+        requestContextHandler = (
+                <CefRefPtr[RequestContextHandler]?>new RequestContextHandler(
+                        cefBrowser))
         cefRequestContext = CefRequestContext.CreateContext(
                 CefRequestContext.GetGlobalContext(),
                 <CefRefPtr[CefRequestContextHandler]?>requestContextHandler)
     elif createSharedRequestContext:
+        requestContextHandler = (
+                <CefRefPtr[RequestContextHandler]?>new RequestContextHandler(
+                        cefBrowser))
         cefRequestContext = CefRequestContext.CreateContext(
                 CefRequestContext.GetGlobalContext(),
                 <CefRefPtr[CefRequestContextHandler]?>requestContextHandler)
@@ -854,7 +870,14 @@ def CreateBrowserSync(windowInfo=None,
                 cefRequestContext)
 
     if not cefBrowser or not cefBrowser.get():
-        Debug("CefBrowser::CreateBrowserSync() failed")
+        if pyRequestContext is not None and pyRequestContext.GetCachePath():
+            # CEF fails silently when the context is not initialized yet.
+            Error("CefBrowser::CreateBrowserSync() failed. A request context"
+                  " with a non-empty cache_path might not be initialized yet;"
+                  " only an in-memory one (empty cache_path) is ready right"
+                  " after RequestContext.CreateContext()")
+        else:
+            Error("CefBrowser::CreateBrowserSync() failed")
         return None
     else:
         Debug("CefBrowser::CreateBrowserSync() succeeded")
@@ -872,7 +895,11 @@ def CreateBrowserSync(windowInfo=None,
             copy.deepcopy(browserSettings[key])
 
     # Request context - part 2/2.
-    if g_applicationSettings["unique_request_context_per_browser"]:
+    if pyRequestContext is not None:
+        # Nothing to do, the request context was passed by the app and
+        # RequestContextHandler was not used.
+        pass
+    elif g_applicationSettings["unique_request_context_per_browser"]:
         requestContextHandler.get().SetBrowser(cefBrowser)
     else:
         if createSharedRequestContext:

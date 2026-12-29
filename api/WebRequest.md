@@ -40,6 +40,7 @@ using the `__new__()` method, see: https://stackoverflow.com/questions/3209233
 | --- | --- |
 | request | [Request](Request.md) |
 | handler | [WebRequestClient](WebRequestClient.md) |
+| request_context | [RequestContext](RequestContext.md) |
 | __Return__ | static [WebRequest](WebRequest.md) |
 
 Create a new URL request. Only GET, POST, HEAD, DELETE and PUT request
@@ -61,6 +62,14 @@ with the current renderer process' browser will be used.
 
  The [WebRequestClient](WebRequestClient.md) handler is a python class that implements
  the [WebRequestClient](WebRequestClient.md) callbacks.
+
+ The "request_context" parameter is optional. If it is not given the global
+ request context is used, which stores its data on disk. Pass the context of
+ a browser, or an in-memory one, to use its cookies and cache, and to save
+ the cookies of the response in it, see
+ [Incognito mode](RequestContext.md#incognito-mode). Cookies are sent and saved
+ only when the request has the `AllowStoredCredentials` flag, see
+ [Request](Request.md).SetFlags().
 
  __IMPORTANT__: You must keep a strong reference to the [WebRequest](WebRequest
  .md) object

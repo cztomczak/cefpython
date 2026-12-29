@@ -97,7 +97,10 @@ switch.
 Browsers store profile data such as cookies with an expiry date and HTML5
 databases (localStorage etc.) on disk, in the "Default" directory under
 [root_cache_path](#root_cache_path). Since v147 this is also the case when
-this value is empty, so there is no "incognito mode" with in-memory storage.
+this value is empty, so the browsers are not in "incognito mode" with
+in-memory storage by default. To create a browser in incognito mode use
+[RequestContext](RequestContext.md).CreateContext(), see
+[Incognito mode](RequestContext.md#incognito-mode).
 
 If `root_cache_path` is empty and this value is non-empty then
 `root_cache_path` will default to this value. Any non-empty value must be
@@ -388,7 +391,10 @@ indirectly via the JavaScript window.open function or targeted links will
 share the same render process and the same request context as the source  
 browser.
 
-CEF Python does not currently expose per-context settings.
+The contexts created by this option share their storage with the global
+context. To create a context with its own settings and storage, for example
+one in incognito mode, use [RequestContext](RequestContext.md).CreateContext()
+and pass it to [cefpython](cefpython.md).CreateBrowserSync().
 
 
 ### user_agent

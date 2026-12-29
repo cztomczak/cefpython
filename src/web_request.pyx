@@ -43,20 +43,25 @@ class WebRequest:
                         "%s" % method)
 
     @staticmethod
-    def Create(request, webRequestClient):
+    def Create(request, webRequestClient, request_context=None):
         if not isinstance(request, PyRequest):
             raise Exception("Invalid request object")
+        if request_context is not None \
+                and not isinstance(request_context, PyRequestContext):
+            raise TypeError("WebRequest.Create() failed: request_context"
+                            " must be a RequestContext object")
         WebRequest.ValidateClient(webRequestClient)
-        return CreatePyWebRequest(request, webRequestClient)
+        return CreatePyWebRequest(request, webRequestClient, request_context)
 
 # -----------------------------------------------------------------------------
 # PyWebRequest
 # -----------------------------------------------------------------------------
 
 cdef PyWebRequest CreatePyWebRequest(PyRequest request, 
-        object webRequestClient):
+        object webRequestClient, PyRequestContext requestContext):
     global g_pyWebRequests
-    cdef PyWebRequest webRequest = PyWebRequest(request, webRequestClient)
+    cdef PyWebRequest webRequest = PyWebRequest(
+            request, webRequestClient, requestContext)
     assert webRequest.webRequestId, "webRequest.webRequestId empty"
     g_pyWebRequests[webRequest.webRequestId] = webRequest
     return webRequest
@@ -73,7 +78,8 @@ cdef class PyWebRequest:
     cdef CefRefPtr[CefURLRequest] cefWebRequest
     cdef object pyWebRequestClient
 
-    def __init__(self, PyRequest pyRequest, object pyWebRequestClient):
+    def __init__(self, PyRequest pyRequest, object pyWebRequestClient,
+                 PyRequestContext pyRequestContext=None):
         global g_webRequestMaxId
         g_webRequestMaxId += 1
         self.webRequestId = g_webRequestMaxId
@@ -81,10 +87,14 @@ cdef class PyWebRequest:
                 <CefRefPtr[WebRequestClient]?>new WebRequestClient(
                         self.webRequestId))
         self.pyWebRequestClient = pyWebRequestClient
+        # When there is no request context the global one is used.
+        cdef CefRefPtr[CefRequestContext] cefRequestContext
+        if pyRequestContext is not None:
+            cefRequestContext = pyRequestContext.GetCefRequestContext()
         self.cefWebRequest = <CefRefPtr[CefURLRequest]?>(CefURLRequest_Create(
                 pyRequest.cefRequest,
                 <CefRefPtr[CefURLRequestClient]?>cppWebRequestClient,
-                <CefRefPtr[CefRequestContext]?>nullptr))
+                cefRequestContext))
 
     cdef object GetCallback(self, str funcName):
         if hasattr(self.pyWebRequestClient, funcName) and (

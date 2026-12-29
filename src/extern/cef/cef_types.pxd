@@ -41,6 +41,13 @@ cdef extern from "include/internal/cef_types.h":
         int external_message_pump
         cef_string_t framework_dir_path
 
+    ctypedef struct CefRequestContextSettings:
+        cef_string_t cache_path
+        int persist_session_cookies
+        cef_string_t accept_language_list
+        cef_string_t cookieable_schemes_list
+        int cookieable_schemes_exclude_defaults
+
     ctypedef struct CefBrowserSettings:
         cef_color_t background_color
         cef_string_t standard_font_family
@@ -105,9 +112,6 @@ cdef extern from "include/internal/cef_types.h":
     cdef cppclass CefPoint:
         int x
         int y
-
-    ctypedef struct CefRequestContextSettings:
-        pass
 
     ctypedef enum cef_log_severity_t:
         LOGSEVERITY_DEFAULT,

@@ -14,6 +14,7 @@
  * [BrowserSettings](BrowserSettings.md#browser-settings) dictionary
  * [CommandLineSwitches](CommandLineSwitches.md#command-line-switches) dictionary
  * [PdfPrintSettings](PdfPrintSettings.md#pdf-print-settings) dictionary
+ * [RequestContextSettings](RequestContextSettings.md#request-context-settings) dictionary
 
 
 ### Classes and objects
@@ -29,6 +30,7 @@
  * [JavascriptCallback](JavascriptCallback.md#javascriptcallback-object) object
  * [PaintBuffer](PaintBuffer.md#paintbuffer-object) object
  * [Request](Request.md#request-class) class
+ * [RequestContext](RequestContext.md#requestcontext-class) class
  * [Response](Response.md#response-object) object
  * [WebRequest](WebRequest.md#webrequest-class) class
  * [WindowInfo](WindowInfo.md#windowinfo-class) class

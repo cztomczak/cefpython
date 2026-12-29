@@ -193,7 +193,8 @@ Here are some settings worth noting:
   there. Only one instance of an application can run per directory.
   If neither this option nor cache_path is set, CEF uses a default
   directory that is shared with other applications that set neither
-  option.
+  option. To keep the data of a browser in memory only, see
+  [Incognito mode](../api/RequestContext.md#incognito-mode).
 - [user_agent](../api/ApplicationSettings.md#user_agent) - set
   value that will be returned as the User-Agent HTTP header
   and js navigator.userAgent
