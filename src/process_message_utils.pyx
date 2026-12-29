@@ -2,15 +2,9 @@
 # All rights reserved. Licensed under BSD 3-clause license.
 # Project website: https://github.com/cztomczak/cefpython
 
-# CefListValue->SetXxxx() functions need first param to be be cast
-# to (int) because GetSize() returns size_t and generates a warning
-# when compiling on VS2008 for x64 platform. Issue reported here:
-# https://github.com/cztomczak/cefpython/issues/165
-# Here in pyx you also need to convert Py_ssize_t returned by
-# enumerate(), to an int.
-
 include "cefpython.pyx"
 include "utils.pyx"
+from cpython.long cimport PyLong_AsLongAndOverflow
 from libc.limits cimport INT_MIN, INT_MAX
 from libc.stdint cimport int64_t, uint32_t
 
@@ -18,7 +12,8 @@ from libc.stdint cimport int64_t, uint32_t
 # CEF values to Python values
 # -----------------------------------------------------------------------------
 
-cdef object CheckForCefPythonMessageHash(CefRefPtr[CefBrowser] cefBrowser,
+cdef object CheckForCefPythonMessageHash(
+        const CefRefPtr[CefBrowser]& cefBrowser,
         py_string pyString):
     # A javascript callback from the Renderer process is sent as a string.
     # TODO: this could be sent using CefBinaryNamedString in the future,
@@ -40,351 +35,253 @@ cdef object CheckForCefPythonMessageHash(CefRefPtr[CefBrowser] cefBrowser,
             return jsCallback
     return pyString
 
-cdef object CefValueToPyValue(CefRefPtr[CefValue] cefValue):
-    assert cefValue.get().IsValid(), "cefValue is invalid"
-    cdef cef_types.cef_value_type_t valueType = cefValue.get().GetType()
+# The callback argument list starts at level 0; depth increments when
+# entering each nested list or dictionary.
+cdef enum:
+    MAX_NESTING_LEVEL = 8
+
+# Cython specializes these converters for the list index and dictionary key
+# at compile time. The accessibility callbacks also supply a root CefValue.
+cdef extern from "common/cef_value_slot.h":
+    cdef cppclass ValueSlot[Container, Key]:
+        ValueSlot()
+        ValueSlot(Container* container, const Key& key)
+        cef_types.cef_value_type_t GetType()
+        cpp_bool GetBool()
+        int GetInt()
+        double GetDouble()
+        CefString GetString()
+        CefRefPtr[CefBinaryValue] GetBinary()
+        CefRefPtr[CefDictionaryValue] GetDictionary()
+        CefRefPtr[CefListValue] GetList()
+        cpp_bool SetNull()
+        cpp_bool SetBool(cpp_bool value)
+        cpp_bool SetInt(int value)
+        cpp_bool SetDouble(double value)
+        cpp_bool SetString(const CefString& value)
+        cpp_bool SetBinary(CefRefPtr[CefBinaryValue] value)
+        cpp_bool SetDictionary(CefRefPtr[CefDictionaryValue] value)
+        cpp_bool SetList(CefRefPtr[CefListValue] value)
+
+ctypedef ValueSlot[CefListValue, size_t] ListItem
+ctypedef ValueSlot[CefDictionaryValue, CefString] DictItem
+
+ctypedef fused WriteItem:
+    ListItem
+    DictItem
+
+ctypedef fused ReadItem:
+    ListItem
+    DictItem
+    CefValue
+
+cdef object ReadItemToPyValue(
+        const CefRefPtr[CefBrowser]& cefBrowser,
+        ReadItem& item,
+        int nestingLevel):
+    cdef cef_types.cef_value_type_t valueType = item.GetType()
     cdef CefRefPtr[CefBinaryValue] binaryValue
+    cdef size_t binarySize
     cdef uint32_t uint32_value = 0
     cdef int64_t int64_value = 0
 
     if valueType == cef_types.VTYPE_NULL:
         return None
     elif valueType == cef_types.VTYPE_BOOL:
-        return bool(cefValue.get().GetBool())
+        return bool(item.GetBool())
     elif valueType == cef_types.VTYPE_INT:
-        return cefValue.get().GetInt()
+        return item.GetInt()
     elif valueType == cef_types.VTYPE_DOUBLE:
-        return cefValue.get().GetDouble()
+        return item.GetDouble()
     elif valueType == cef_types.VTYPE_STRING:
-        return CefToPyString(cefValue.get().GetString())
+        if cefBrowser.get():
+            return CheckForCefPythonMessageHash(
+                    cefBrowser,
+                    CefToPyString(item.GetString()))
+        return CefToPyString(item.GetString())
     elif valueType == cef_types.VTYPE_DICTIONARY:
         return CefDictionaryValueToPyDict(
-                <CefRefPtr[CefBrowser]>nullptr,
-                cefValue.get().GetDictionary(),
-                1)
+                cefBrowser,
+                item.GetDictionary(),
+                nestingLevel + 1)
     elif valueType == cef_types.VTYPE_LIST:
         return CefListValueToPyList(
-                <CefRefPtr[CefBrowser]>nullptr,
-                cefValue.get().GetList(),
-                1)
+                cefBrowser,
+                item.GetList(),
+                nestingLevel + 1)
     elif valueType == cef_types.VTYPE_BINARY:
-        binaryValue = cefValue.get().GetBinary()
-        if binaryValue.get().GetSize() == sizeof(uint32_value):
+        binaryValue = item.GetBinary()
+        if not binaryValue.get() or not binaryValue.get().IsValid():
+            raise RuntimeError("Invalid CefBinaryValue")
+        binarySize = binaryValue.get().GetSize()
+        if binarySize == sizeof(uint32_value):
             binaryValue.get().GetData(
                     &uint32_value, sizeof(uint32_value), 0)
             return uint32_value
-        elif binaryValue.get().GetSize() == sizeof(int64_value):
+        elif binarySize == sizeof(int64_value):
             binaryValue.get().GetData(
                     &int64_value, sizeof(int64_value), 0)
             return int64_value
         else:
-            Error("Unknown binary value, size=%s" % \
-                    binaryValue.get().GetSize())
+            Error("Unknown binary value, size=%s" % binarySize)
             return None
     else:
         raise Exception("Unknown CefValue type=%s" % valueType)
 
-# TODO: Use CefListValue.GetValue to get CefValue and use CefValueToPyValue
-#       for dictionary and lists?
+cdef object CefValueToPyValue(const CefRefPtr[CefValue]& cefValue):
+    if not cefValue.get() or not cefValue.get().IsValid():
+        raise RuntimeError("Invalid CefValue")
+    return ReadItemToPyValue(<CefRefPtr[CefBrowser]>nullptr,
+                             deref(cefValue.get()), 0)
 
 cdef list CefListValueToPyList(
-        CefRefPtr[CefBrowser] cefBrowser,
-        CefRefPtr[CefListValue] cefListValue,
+        const CefRefPtr[CefBrowser]& cefBrowser,
+        const CefRefPtr[CefListValue]& cefListValue,
         int nestingLevel=0):
-    assert cefListValue.get().IsValid(), "cefListValue is invalid"
-    if nestingLevel > 8:
-        raise Exception("CefListValueToPyList(): max nesting level (8)"
-                " exceeded")
-    cdef size_t index
+    if not cefListValue.get() or not cefListValue.get().IsValid():
+        raise RuntimeError("Invalid CefListValue")
+    if nestingLevel > MAX_NESTING_LEVEL:
+        raise Exception("CefListValueToPyList(): max nesting level (%d)"
+                " exceeded" % MAX_NESTING_LEVEL)
     cdef size_t size = cefListValue.get().GetSize()
-    cdef cef_types.cef_value_type_t valueType
-    cdef list ret = []
-    cdef CefRefPtr[CefBinaryValue] binaryValue
-    cdef uint32_t uint32_value = 0
-    cdef int64_t int64_value = 0
-    cdef object originallyString
-    for index in range(0, size):
-        valueType = cefListValue.get().GetType(index)
-        if valueType == cef_types.VTYPE_NULL:
-            ret.append(None)
-        elif valueType == cef_types.VTYPE_BOOL:
-            ret.append(bool(cefListValue.get().GetBool(index)))
-        elif valueType == cef_types.VTYPE_INT:
-            ret.append(cefListValue.get().GetInt(index))
-        elif valueType == cef_types.VTYPE_DOUBLE:
-            ret.append(cefListValue.get().GetDouble(index))
-        elif valueType == cef_types.VTYPE_STRING:
-            originallyString = CefToPyString(
-                    cefListValue.get().GetString(index))
-            if cefBrowser.get():
-                originallyString = CheckForCefPythonMessageHash(cefBrowser,
-                        originallyString)
-            ret.append(originallyString)
-        elif valueType == cef_types.VTYPE_DICTIONARY:
-            ret.append(CefDictionaryValueToPyDict(
-                    cefBrowser,
-                    cefListValue.get().GetDictionary(index),
-                    nestingLevel + 1))
-        elif valueType == cef_types.VTYPE_LIST:
-            ret.append(CefListValueToPyList(
-                    cefBrowser,
-                    cefListValue.get().GetList(index),
-                    nestingLevel + 1))
-        elif valueType == cef_types.VTYPE_BINARY:
-            binaryValue = cefListValue.get().GetBinary(index)
-            if binaryValue.get().GetSize() == sizeof(uint32_value):
-                binaryValue.get().GetData(
-                        &uint32_value, sizeof(uint32_value), 0)
-                ret.append(uint32_value)
-            elif binaryValue.get().GetSize() == sizeof(int64_value):
-                binaryValue.get().GetData(
-                        &int64_value, sizeof(int64_value), 0)
-                ret.append(int64_value)
-            else:
-                Error("Unknown binary value, size=%s" % \
-                    binaryValue.get().GetSize())
-                ret.append(None)
-        else:
-            raise Exception("Unknown CefValue type=%s" % valueType)
+    if size == 0:
+        return []
+    cdef list ret = [None] * size
+    cdef size_t index
+    cdef ListItem item
+    for index in range(size):
+        item = ListItem(cefListValue.get(), index)
+        ret[index] = ReadItemToPyValue(cefBrowser, item, nestingLevel)
     return ret
 
 cdef dict CefDictionaryValueToPyDict(
-        CefRefPtr[CefBrowser] cefBrowser,
-        CefRefPtr[CefDictionaryValue] cefDictionaryValue,
+        const CefRefPtr[CefBrowser]& cefBrowser,
+        const CefRefPtr[CefDictionaryValue]& cefDictionaryValue,
         int nestingLevel=0):
-    assert cefDictionaryValue.get().IsValid(), "cefDictionaryValue is invalid"
-    if nestingLevel > 8:
-        raise Exception("CefDictionaryValueToPyDict(): max nesting level (8)"
-                " exceeded")
+    if not cefDictionaryValue.get() or not cefDictionaryValue.get().IsValid():
+        raise RuntimeError("Invalid CefDictionaryValue")
+    if nestingLevel > MAX_NESTING_LEVEL:
+        raise Exception("CefDictionaryValueToPyDict(): max nesting level (%d)"
+                " exceeded" % MAX_NESTING_LEVEL)
     cdef cpp_vector[CefString] keyList
     cefDictionaryValue.get().GetKeys(keyList)
-    cdef cef_types.cef_value_type_t valueType
     cdef dict ret = {}
     # noinspection PyUnresolvedReferences
     cdef cpp_vector[CefString].iterator iterator = keyList.begin()
-    cdef CefString cefKey
-    cdef py_string pyKey
-    cdef CefRefPtr[CefBinaryValue] binaryValue
-    cdef uint32_t uint32_value = 0
-    cdef int64_t int64_value = 0
-    cdef object originallyString
+    cdef DictItem item
     while iterator != keyList.end():
         # noinspection PyUnresolvedReferences
-        cefKey = deref(iterator)
-        pyKey = CefToPyString(cefKey)
+        item = DictItem(cefDictionaryValue.get(), deref(iterator))
+        # noinspection PyUnresolvedReferences
+        ret[CefToPyString(deref(iterator))] = ReadItemToPyValue(
+                cefBrowser, item, nestingLevel)
         # noinspection PyUnresolvedReferences
         preinc(iterator)
-        valueType = cefDictionaryValue.get().GetType(cefKey)
-        if valueType == cef_types.VTYPE_NULL:
-            ret[pyKey] = None
-        elif valueType == cef_types.VTYPE_BOOL:
-            ret[pyKey] = bool(cefDictionaryValue.get().GetBool(cefKey))
-        elif valueType == cef_types.VTYPE_INT:
-            ret[pyKey] = cefDictionaryValue.get().GetInt(cefKey)
-        elif valueType == cef_types.VTYPE_DOUBLE:
-            ret[pyKey] = cefDictionaryValue.get().GetDouble(cefKey)
-        elif valueType == cef_types.VTYPE_STRING:
-            originallyString = CefToPyString(
-                    cefDictionaryValue.get().GetString(cefKey))
-            if cefBrowser.get():
-                originallyString = CheckForCefPythonMessageHash(cefBrowser,
-                        originallyString)
-            ret[pyKey] = originallyString
-        elif valueType == cef_types.VTYPE_DICTIONARY:
-            ret[pyKey] = CefDictionaryValueToPyDict(
-                    cefBrowser,
-                    cefDictionaryValue.get().GetDictionary(cefKey),
-                    nestingLevel + 1)
-        elif valueType == cef_types.VTYPE_LIST:
-            ret[pyKey] = CefListValueToPyList(
-                    cefBrowser,
-                    cefDictionaryValue.get().GetList(cefKey),
-                    nestingLevel + 1)
-        elif valueType == cef_types.VTYPE_BINARY:
-            binaryValue = cefDictionaryValue.get().GetBinary(cefKey)
-            if binaryValue.get().GetSize() == sizeof(uint32_value):
-                binaryValue.get().GetData(
-                        &uint32_value, sizeof(uint32_value), 0)
-                ret[pyKey] = uint32_value
-            elif binaryValue.get().GetSize() == sizeof(int64_value):
-                binaryValue.get().GetData(
-                        &int64_value, sizeof(int64_value), 0)
-                ret[pyKey] = int64_value
-            else:
-                Error("Unknown binary value, size=%s" % \
-                    binaryValue.get().GetSize())
-                ret[pyKey] = None
-        else:
-            raise Exception("Unknown CefValue type = %s" % valueType)
     return ret
 
 # -----------------------------------------------------------------------------
 # Python values to CEF values
 # -----------------------------------------------------------------------------
 
-cdef CefRefPtr[CefListValue] PyListToCefListValue(
+cdef void PyToCefValue(
         int browserId,
         object frameId,
-        list pyList,
-        int nestingLevel=0) except *:
-    if nestingLevel > 8:
-        raise Exception("PyListToCefListValue(): max nesting level (8)"
-                " exceeded")
-    cdef type valueType
-    cdef CefRefPtr[CefListValue] ret = CefListValue_Create()
-    cdef CefRefPtr[CefBinaryValue] binaryValue
-    cdef size_t index
-    for index_size_t, value in enumerate(pyList):
-        index = int(index_size_t)
-        valueType = type(value)
-        if valueType == type(None):
-            ret.get().SetNull(index)
-        elif valueType == bool:
-            ret.get().SetBool(index, bool(value))
-        elif valueType == int:
-            # Int32 range is -2147483648..2147483647, we've increased the
-            # minimum size by one as Cython was throwing a warning:
-            # "unary minus operator applied to unsigned type, result still
-            # unsigned".
-            if -2147483647 <= value <= 2147483647:
-                ret.get().SetInt(index, int(value))
-            else:
-                # Long values become strings.
-                ret.get().SetString(index, PyToCefStringValue(str(value)))
-        elif valueType == float:
-            ret.get().SetDouble(index, float(value))
-        elif valueType == bytes or valueType == str \
-                or (PY_MAJOR_VERSION < 3 and valueType == unicode):
-            # The unicode type is not defined in Python 3.
-            ret.get().SetString(index, PyToCefStringValue(str(value)))
-        elif valueType == dict:
-            ret.get().SetDictionary(index, PyDictToCefDictionaryValue(
-                    browserId, frameId, value, nestingLevel + 1))
-        elif valueType == list or valueType == tuple:
-            if valueType == tuple:
-                value = list(value)
-            ret.get().SetList(index, PyListToCefListValue(
-                    browserId, frameId, value, nestingLevel + 1))
-        elif IsFunctionOrMethod(valueType):
-            ret.get().SetBinary(index, PutPythonCallback(
-                    browserId, frameId, value))
+        object value,
+        WriteItem item,
+        int nestingLevel) except *:
+    cdef type valueType = type(value)
+    cdef long longValue
+    cdef int overflow = 0
+    cdef CefString cefString
+    cdef CefRefPtr[CefDictionaryValue] newCefDictValue
+    cdef CefRefPtr[CefListValue] newCefListValue
+
+    if value is None:
+        item.SetNull()
+    elif valueType is bool:
+        item.SetBool(value is True)
+    elif valueType is int:
+        # Int32 range is -2147483648..2147483647.
+        longValue = PyLong_AsLongAndOverflow(value, &overflow)
+        if overflow == 0 and INT_MIN <= longValue <= INT_MAX:
+            item.SetInt(<int>longValue)
         else:
-            # Raising an exception probably not a good idea, why
-            # terminate application when we can cast it to string,
-            # the data may contain some non-standard object that is
-            # probably redundant, but casting to string will do no harm.
-            # This will handle the "type" type.
-            ret.get().SetString(index, PyToCefStringValue(str(value)))
-    return ret
+            # Long values become strings.
+            PyToCefString(str(value), cefString)
+            item.SetString(cefString)
+    elif valueType is float:
+        item.SetDouble(<double>value)
+    elif valueType is str:
+        PyToCefString(value, cefString)
+        item.SetString(cefString)
+    elif valueType is bytes \
+            or (PY_MAJOR_VERSION < 3 and valueType == unicode):
+        # The unicode type is not defined in Python 3.
+        PyToCefString(str(value), cefString)
+        item.SetString(cefString)
+    elif valueType is dict:
+        newCefDictValue = CefDictionaryValue_Create()
+        FillCefDict(
+                browserId, frameId, value, newCefDictValue,
+                nestingLevel + 1)
+        item.SetDictionary(newCefDictValue)
+    elif valueType is list or valueType is tuple:
+        newCefListValue = CefListValue_Create()
+        FillCefList(
+                browserId, frameId, value, newCefListValue,
+                nestingLevel + 1)
+        item.SetList(newCefListValue)
+    elif IsFunctionOrMethod(valueType):
+        item.SetBinary(PutPythonCallback(
+                browserId, frameId, value))
+    else:
+        # Raising an exception probably not a good idea, why
+        # terminate application when we can cast it to string,
+        # the data may contain some non-standard object that is
+        # probably redundant, but casting to string will do no harm.
+        # This will handle the "type" type.
+        PyToCefString(str(value), cefString)
+        item.SetString(cefString)
+
+cdef void FillCefList(
+        int browserId,
+        object frameId,
+        object pySeq,
+        const CefRefPtr[CefListValue]& cefListValue,
+        int nestingLevel) except *:
+    if not cefListValue.get() or not cefListValue.get().IsValid():
+        raise RuntimeError("Invalid CefListValue")
+    if nestingLevel > MAX_NESTING_LEVEL:
+        raise Exception("FillCefList(): max nesting level (%d)"
+                " exceeded" % MAX_NESTING_LEVEL)
+    cdef size_t index = 0
+    for value in pySeq:
+        PyToCefValue(browserId, frameId, value,
+                     ListItem(cefListValue.get(), index), nestingLevel)
+        index += 1
+
+cdef void FillCefDict(
+        int browserId,
+        object frameId,
+        dict pyDict,
+        const CefRefPtr[CefDictionaryValue]& cefDictValue,
+        int nestingLevel) except *:
+    if not cefDictValue.get() or not cefDictValue.get().IsValid():
+        raise RuntimeError("Invalid CefDictionaryValue")
+    if nestingLevel > MAX_NESTING_LEVEL:
+        raise Exception("FillCefDict(): max nesting level (%d)"
+                " exceeded" % MAX_NESTING_LEVEL)
+    cdef CefString cefKey
+    for pyKey, value in pyDict.items():
+        PyToCefString(pyKey, cefKey)
+        PyToCefValue(browserId, frameId, value,
+                     DictItem(cefDictValue.get(), cefKey), nestingLevel)
 
 cdef void PyListToExistingCefListValue(
         int browserId,
         object frameId,
         list pyList,
-        CefRefPtr[CefListValue] cefListValue,
-        int nestingLevel=0) except *:
+        const CefRefPtr[CefListValue]& cefListValue) except *:
     # When sending process messages you must use an existing
     # CefListValue, see browser.pyx > SendProcessMessage().
-    if nestingLevel > 8:
-        raise Exception("PyListToCefListValue(): max nesting level (8)"
-                " exceeded")
-    cdef type valueType
-    cdef CefRefPtr[CefListValue] newCefListValue
-    cdef size_t index
-    for index_size_t, value in enumerate(pyList):
-        index = int(index_size_t)
-        valueType = type(value)
-        if valueType == type(None):
-            cefListValue.get().SetNull(index)
-        elif valueType == bool:
-            cefListValue.get().SetBool(index, bool(value))
-        elif valueType == int:
-            # Int32 range is -2147483648..2147483647, we've increased the
-            # minimum size by one as Cython was throwing a warning:
-            # "unary minus operator applied to unsigned type, result still
-            # unsigned".
-            if -2147483647 <= value <= 2147483647:
-                cefListValue.get().SetInt(index, int(value))
-            else:
-                # Long values become strings.
-                cefListValue.get().SetString(index, PyToCefStringValue(str(
-                        value)))
-        elif valueType == float:
-            cefListValue.get().SetDouble(index, float(value))
-        elif valueType == bytes or valueType == str \
-                or (PY_MAJOR_VERSION < 3 and valueType == unicode):
-            # The unicode type is not defined in Python 3.
-            cefListValue.get().SetString(index, PyToCefStringValue(str(value)))
-        elif valueType == dict:
-            cefListValue.get().SetDictionary(index, PyDictToCefDictionaryValue(
-                    browserId, frameId, value, nestingLevel + 1))
-        elif valueType == list or valueType == tuple:
-            if valueType == tuple:
-                value = list(value)
-            newCefListValue = CefListValue_Create()
-            PyListToExistingCefListValue(browserId, frameId, value,
-                    newCefListValue, nestingLevel + 1)
-            cefListValue.get().SetList(index, newCefListValue)
-        elif IsFunctionOrMethod(valueType):
-            cefListValue.get().SetBinary(index, PutPythonCallback(
-                        browserId, frameId, value))
-        else:
-            # Raising an exception probably not a good idea, why
-            # terminate application when we can cast it to string,
-            # the data may contain some non-standard object that is
-            # probably redundant, but casting to string will do no harm.
-            # This will handle the "type" type.
-            cefListValue.get().SetString(index, PyToCefStringValue(str(value)))
-
-cdef CefRefPtr[CefDictionaryValue] PyDictToCefDictionaryValue(
-        int browserId,
-        object frameId,
-        dict pyDict,
-        int nestingLevel=0) except *:
-    if nestingLevel > 8:
-        raise Exception("PyDictToCefDictionaryValue(): max nesting level (8)"
-                " exceeded")
-    cdef type valueType
-    cdef CefRefPtr[CefDictionaryValue] ret = CefDictionaryValue_Create()
-    cdef CefString cefKey
-    cdef object value
-    for pyKey in pyDict:
-        value = pyDict[pyKey]
-        valueType = type(value)
-        PyToCefString(pyKey, cefKey)
-        if valueType == type(None):
-            ret.get().SetNull(cefKey)
-        elif valueType == bool:
-            ret.get().SetBool(cefKey, bool(value))
-        elif valueType == int:
-            # Int32 range is -2147483648..2147483647
-            if INT_MIN <= value <= INT_MAX:
-                ret.get().SetInt(cefKey, int(value))
-            else:
-                # Long values become strings.
-                ret.get().SetString(cefKey, PyToCefStringValue(str(value)))
-        elif valueType == float:
-            ret.get().SetDouble(cefKey, float(value))
-        elif valueType == bytes or valueType == str \
-                or (PY_MAJOR_VERSION < 3 and valueType == unicode):
-            # The unicode type is not defined in Python 3.
-            ret.get().SetString(cefKey, PyToCefStringValue(str(value)))
-        elif valueType == dict:
-            ret.get().SetDictionary(cefKey, PyDictToCefDictionaryValue(
-                    browserId, frameId, value, nestingLevel + 1))
-        elif valueType == list or valueType == tuple:
-            if valueType == tuple:
-                value = list(value)
-            ret.get().SetList(cefKey, PyListToCefListValue(
-                    browserId, frameId, value, nestingLevel + 1))
-        elif IsFunctionOrMethod(valueType):
-            ret.get().SetBinary(cefKey, PutPythonCallback(
-                    browserId, frameId, value))
-        else:
-            # Raising an exception probably not a good idea, why
-            # terminate application when we can cast it to string,
-            # the data may contain some non-standard object that is
-            # probably redundant, but casting to string will do no harm.
-            # This will handle the "type" type.
-            ret.get().SetString(cefKey, PyToCefStringValue(str(value)))
-    return ret
+    FillCefList(browserId, frameId, pyList, cefListValue, 0)

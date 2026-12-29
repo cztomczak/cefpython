@@ -14,25 +14,13 @@
 CefRefPtr<CefListValue> V8ValueListToCefListValue(
         const CefV8ValueList& v8List);
 
-void V8ValueAppendToCefListValue(const CefRefPtr<CefV8Value> v8Value, 
-                           CefRefPtr<CefListValue> listValue,
-                           int nestingLevel=0);
-
-CefRefPtr<CefDictionaryValue> V8ObjectToCefDictionaryValue(
-                                    const CefRefPtr<CefV8Value> v8Object,
-                                    int nestingLevel=0);
-
 // ----------------------------------------------------------------------------
 // CEF values to V8 values.
 // ----------------------------------------------------------------------------
 
 CefV8ValueList CefListValueToCefV8ValueList(
-        CefRefPtr<CefListValue> listValue);
-
-CefRefPtr<CefV8Value> CefListValueToV8Value(
-        CefRefPtr<CefListValue> listValue,
-        int nestingLevel=0);
+        const CefRefPtr<CefListValue>& listValue);
 
 CefRefPtr<CefV8Value> CefDictionaryValueToV8Value(
-        CefRefPtr<CefDictionaryValue> dictValue,
+        const CefRefPtr<CefDictionaryValue>& dictValue,
         int nestingLevel=0);

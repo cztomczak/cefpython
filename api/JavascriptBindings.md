@@ -68,7 +68,7 @@ Whether you are allowed to bind this value to javascript, value may be one of:
 - function
 - instancemethod (an object's method)
 
-If `long` value is outside of int32 limits (-2147483647..2147483647) then it will be converted to string in javascript (it should really be -2147483648, but then Cython complains about it).
+If `long` value is outside of signed 32-bit int limits (-2147483648..2147483647) then it will be converted to string in javascript.
 
 
 ### Rebind
