@@ -323,7 +323,6 @@ include "utils.pyx"
 include "string_utils.pyx"
 IF UNAME_SYSNAME == "Windows":
     include "string_utils_win.pyx"
-include "time_utils.pyx"
 
 include "browser.pyx"
 include "frame.pyx"

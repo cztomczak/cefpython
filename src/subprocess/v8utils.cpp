@@ -57,13 +57,7 @@ void V8ValueAppendToCefListValue(CefRefPtr<CefV8Value> v8Value,
         listValue->SetDouble((int)listValue->GetSize(),
                              v8Value->GetDoubleValue());
     } else if (v8Value->IsDate()) {
-        // TODO: in time_utils.pyx there are already functions for
-        // converting cef_time_t to python DateTime, we could easily
-        // add a new function for converting the python DateTime to
-        // string and then to CefString and expose the function using
-        // the "public" keyword. But how do we get the cef_time_t
-        // structure from the CefTime class? GetDateValue() returns
-        // CefTime class.
+        // TODO: convert CefBaseTime / CefTime from GetDateValue().
         listValue->SetNull((int)listValue->GetSize());
     } else if (v8Value->IsString()) {
         listValue->SetString((int)listValue->GetSize(), v8Value->GetStringValue());
@@ -147,13 +141,7 @@ CefRefPtr<CefDictionaryValue> V8ObjectToCefDictionaryValue(
         } else if (v8Value->IsDouble()) {
             ret->SetDouble(key, v8Value->GetDoubleValue());
         } else if (v8Value->IsDate()) {
-            // TODO: in time_utils.pyx there are already functions for
-            // converting cef_time_t to python DateTime, we could easily
-            // add a new function for converting the python DateTime to
-            // string and then to CefString and expose the function using
-            // the "public" keyword. But how do we get the cef_time_t
-            // structure from the CefTime class? GetDateValue() returns
-            // CefTime class.
+            // TODO: convert CefBaseTime / CefTime from GetDateValue().
             ret->SetNull(key);
         } else if (v8Value->IsString()) {
             ret->SetString(key, v8Value->GetStringValue());

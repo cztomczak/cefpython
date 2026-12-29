@@ -31,6 +31,24 @@ import weakref
 cdef object g_userCookieVisitors = weakref.WeakValueDictionary()
 cdef int64_t g_userCookieVisitorMaxId = 0
 
+cdef object _CEF_EPOCH = datetime.datetime(1601, 1, 1)
+cdef object _ONE_MICROSECOND = datetime.timedelta(microseconds=1)
+
+cdef void _DatetimeToCefBasetimeT(
+        object pyDatetime, cef_basetime_t& timeT) except *:
+    if not isinstance(pyDatetime, datetime.datetime):
+        raise Exception("Expected object of type datetime.datetime")
+    if pyDatetime.tzinfo is not None and pyDatetime.utcoffset() is not None:
+        pyDatetime = (pyDatetime.astimezone(datetime.timezone.utc)
+                      .replace(tzinfo=None))
+    timeT.val = (pyDatetime - _CEF_EPOCH) // _ONE_MICROSECOND
+
+cdef object _CefBasetimeTToDatetime(cef_basetime_t timeT):
+    try:
+        return _CEF_EPOCH + datetime.timedelta(microseconds=timeT.val)
+    except OverflowError:
+        return datetime.datetime.min if timeT.val < 0 else datetime.datetime.max
+
 # ------------------------------------------------------------------------------
 # Cookie
 # ------------------------------------------------------------------------------
@@ -158,16 +176,16 @@ cdef class Cookie:
         return bool(self.cefCookie.httponly)
 
     cpdef py_void SetCreation(self, object creation):
-        DatetimeToCefBasetimeT(creation, self.cefCookie.creation)
+        _DatetimeToCefBasetimeT(creation, self.cefCookie.creation)
 
     cpdef object GetCreation(self):
-        return CefBasetimeTToDatetime(self.cefCookie.creation)
+        return _CefBasetimeTToDatetime(self.cefCookie.creation)
 
     cpdef py_void SetLastAccess(self, object lastAccess):
-        DatetimeToCefBasetimeT(lastAccess, self.cefCookie.last_access)
+        _DatetimeToCefBasetimeT(lastAccess, self.cefCookie.last_access)
 
     cpdef object GetLastAccess(self):
-        return CefBasetimeTToDatetime(self.cefCookie.last_access)
+        return _CefBasetimeTToDatetime(self.cefCookie.last_access)
 
     cpdef py_void SetHasExpires(self, py_bool hasExpires):
         self.cefCookie.has_expires = int(bool(hasExpires))
@@ -176,10 +194,10 @@ cdef class Cookie:
         return bool(self.cefCookie.has_expires)
 
     cpdef py_void SetExpires(self, object expires):
-        DatetimeToCefBasetimeT(expires, self.cefCookie.expires)
+        _DatetimeToCefBasetimeT(expires, self.cefCookie.expires)
 
     cpdef object GetExpires(self):
-        return CefBasetimeTToDatetime(self.cefCookie.expires)
+        return _CefBasetimeTToDatetime(self.cefCookie.expires)
 
     cpdef int GetSameSite(self) except *:
         return self.cefCookie.same_site
