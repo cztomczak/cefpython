@@ -19,6 +19,81 @@ cdef JavascriptCallback CreateJavascriptCallback(int callbackId,
 
     return jsCallback
 
+# Releases whose route frame is detached, for a page in the back/forward
+# cache. [browserId][route frameId] = [callbackId, ..]
+cdef dict g_deferredReleases = {}
+
+cdef public void DeferJavascriptRelease(
+        int browserId,
+        CefString frameId,
+        int callbackId
+        ) noexcept with gil:
+    # Called from the UI task of PostReleaseJavascriptCallback(). A route
+    # that CefBrowser no longer finds is gone with its renderer context.
+    cdef PyBrowser owner
+    cdef dict pending
+    try:
+        if g_shutdown_called:
+            return
+        owner = GetPyBrowserById(browserId)
+        if owner is None or not owner.cefBrowser.get():
+            return
+        pending = g_deferredReleases.setdefault(browserId, {})
+        pending.setdefault(CefToPyString(frameId), []).append(callbackId)
+        # Nothing reports that a page was evicted from the cache.
+        for pendingId in list(pending):
+            if not owner.cefBrowser.get().GetFrameByIdentifier(
+                    PyToCefStringValue(pendingId)).get():
+                del pending[pendingId]
+    except:
+        sys.excepthook(*sys.exc_info())
+
+cdef public void SendDeferredJavascriptReleases(
+        int browserId,
+        CefRefPtr[CefFrame] frame
+        ) noexcept with gil:
+    # Called from ClientHandler::OnFrameAttached() when the frame's page is
+    # restored from the back/forward cache.
+    cdef dict pending
+    cdef int callbackId
+    try:
+        pending = g_deferredReleases.get(browserId)
+        if not pending:
+            return
+        for callbackId in pending.pop(
+                CefToPyString(frame.get().GetIdentifier()), []):
+            with nogil:
+                PostReleaseJavascriptCallback(frame, browserId, callbackId)
+    except:
+        sys.excepthook(*sys.exc_info())
+
+cdef void RemoveDeferredJavascriptReleases(int browserId) except *:
+    g_deferredReleases.pop(browserId, None)
+
+cdef CefRefPtr[CefFrame] GetRouteFrame(
+        CefRefPtr[CefFrame] cefFrame,
+        py_bool inMainFrameProcess) except *:
+    # The frame through which a call or a release for a callback of cefFrame
+    # is sent. The bindings of the main frame's renderer process are sent
+    # through the main frame, so a frame in that process is reached through
+    # the main frame of its own page, not the browser's current main frame,
+    # which can already belong to another page. A frame in another renderer
+    # process (site isolation) is reached through itself (Issue #468). Null
+    # when a parent was removed.
+    cdef CefRefPtr[CefFrame] route = cefFrame
+    cdef CefRefPtr[CefFrame] parent
+    if inMainFrameProcess:
+        while not route.get().IsMain():
+            parent = route.get().GetParent()
+            if parent.get() == NULL:
+                route.Assign(nullptr)
+                return route
+            route = parent
+    return route
+
+# no_gc_clear: __dealloc__ needs self.frame also when a reference
+# cycle is collected.
+@cython.no_gc_clear
 cdef class JavascriptCallback:
     """A javascript callback object may still live while browser/frame
     are destroyed. Always check frame/browser for None value."""
@@ -29,11 +104,36 @@ cdef class JavascriptCallback:
     cdef py_bool inMainFrameProcess
     cdef py_string functionName
 
+    def __dealloc__(self):
+        # The renderer keeps the javascript function until it gets
+        # this release or the frame's V8 context is released.
+        # After Shutdown() starts the renderer processes are going away.
+        if g_shutdown_called or self.frame is None:
+            return
+        # cefFrame is cleared when the frame's V8 context was released or the
+        # browser closed, and the renderer dropped the function then. There
+        # is no IsValid() check: a page in the back/forward cache is not
+        # valid until it is restored, see DeferJavascriptRelease().
+        if not self.frame.cefFrame.get():
+            return
+        # Same route as Call(), so that the release follows earlier calls.
+        cdef CefRefPtr[CefFrame] cefRoute = GetRouteFrame(
+                self.frame.cefFrame, self.inMainFrameProcess)
+        cdef int browserId = self.frame.browserId
+        cdef int callbackId = self.callbackId
+        if cefRoute.get():
+            with nogil:
+                PostReleaseJavascriptCallback(cefRoute, browserId, callbackId)
+
+    def __copy__(self):
+        # A copy would share callbackId, and freeing it would release the
+        # function that the original still uses.
+        return self
+
     def Call(self, *args):
         # Send process message "ExecuteJavascriptCallback".
         cdef CefRefPtr[CefBrowser] cefBrowser
-        cdef CefRefPtr[CefFrame] cefMainFrame
-        cdef CefRefPtr[CefFrame] cefParent
+        cdef CefRefPtr[CefFrame] cefRoute
         cdef PyFrame route
         cdef cpp_vector[CefString] frameIds
         cdef cpp_vector[CefString].iterator iterator
@@ -65,27 +165,20 @@ cdef class JavascriptCallback:
             # message must reach the callback frame's process. Messages sent
             # from one thread and delivered over the same frame's IPC
             # connection arrive in send order; messages sent through
-            # different frames (the main frame and a subframe) may not. The
-            # bindings for the main frame's process are sent through the main
-            # frame, so a frame in that process is called through the main
-            # frame of its page too. A frame in another renderer process (site
-            # isolation) is called through its own frame (Issue #468).
+            # different frames (the main frame and a subframe) may not, see
+            # GetRouteFrame().
             # route only chooses the frame that sends the message;
             # self.frame.GetIdentifier() associates Python callbacks in the
             # arguments with the callback's frame.
+            cefRoute = GetRouteFrame(self.frame.cefFrame,
+                                     self.inMainFrameProcess)
+            if not cefRoute.get():
+                Debug("JavascriptCallback.Call(): the frame was"
+                      " removed, callbackId = %s" % self.callbackId)
+                return
             route = self.frame
-            if self.inMainFrameProcess:
-                # The main frame of the callback's page, not the browser's
-                # current main frame, which can already belong to another page.
-                cefMainFrame = self.frame.cefFrame
-                while not cefMainFrame.get().IsMain():
-                    cefParent = cefMainFrame.get().GetParent()
-                    if cefParent.get() == NULL:
-                        Debug("JavascriptCallback.Call(): the frame was"
-                              " removed, callbackId = %s" % self.callbackId)
-                        return
-                    cefMainFrame = cefParent
-                route = GetPyFrame(cefBrowser, cefMainFrame)
+            if cefRoute.get() != self.frame.cefFrame.get():
+                route = GetPyFrame(cefBrowser, cefRoute)
             route.SendProcessMessage(
                     cef_types.PID_RENDERER,
                     self.frame.GetIdentifier(),

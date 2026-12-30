@@ -18,9 +18,13 @@ CefRefPtr<CefListValue> V8ValueListToCefListValue(
 // CEF values to V8 values.
 // ----------------------------------------------------------------------------
 
+// The python callbacks in the list are releasable, see
+// CreatePythonCallbackFunction().
 CefV8ValueList CefListValueToCefV8ValueList(
         const CefRefPtr<CefListValue>& listValue);
 
+// |releasable|: see CreatePythonCallbackFunction().
 CefRefPtr<CefV8Value> CefDictionaryValueToV8Value(
         const CefRefPtr<CefDictionaryValue>& dictValue,
-        int nestingLevel=0);
+        int nestingLevel=0,
+        bool releasable=false);

@@ -188,7 +188,8 @@ cdef void PyToCefValue(
         object frameId,
         object value,
         WriteItem item,
-        int nestingLevel) except *:
+        int nestingLevel,
+        list callbackIds) except *:
     cdef type valueType = type(value)
     cdef long longValue
     cdef int overflow = 0
@@ -223,17 +224,17 @@ cdef void PyToCefValue(
         newCefDictValue = CefDictionaryValue_Create()
         FillCefDict(
                 browserId, frameId, value, newCefDictValue,
-                nestingLevel + 1)
+                nestingLevel + 1, callbackIds)
         item.SetDictionary(newCefDictValue)
     elif valueType is list or valueType is tuple:
         newCefListValue = CefListValue_Create()
         FillCefList(
                 browserId, frameId, value, newCefListValue,
-                nestingLevel + 1)
+                nestingLevel + 1, callbackIds)
         item.SetList(newCefListValue)
     elif IsFunctionOrMethod(valueType):
         item.SetBinary(PutPythonCallback(
-                browserId, frameId, value))
+                browserId, frameId, value, callbackIds))
     else:
         # Raising an exception probably not a good idea, why
         # terminate application when we can cast it to string,
@@ -248,7 +249,8 @@ cdef void FillCefList(
         object frameId,
         object pySeq,
         const CefRefPtr[CefListValue]& cefListValue,
-        int nestingLevel) except *:
+        int nestingLevel,
+        list callbackIds) except *:
     if not cefListValue.get() or not cefListValue.get().IsValid():
         raise RuntimeError("Invalid CefListValue")
     if nestingLevel > MAX_NESTING_LEVEL:
@@ -257,7 +259,8 @@ cdef void FillCefList(
     cdef size_t index = 0
     for value in pySeq:
         PyToCefValue(browserId, frameId, value,
-                     ListItem(cefListValue.get(), index), nestingLevel)
+                     ListItem(cefListValue.get(), index),
+                     nestingLevel, callbackIds)
         index += 1
 
 cdef void FillCefDict(
@@ -265,7 +268,8 @@ cdef void FillCefDict(
         object frameId,
         dict pyDict,
         const CefRefPtr[CefDictionaryValue]& cefDictValue,
-        int nestingLevel) except *:
+        int nestingLevel,
+        list callbackIds) except *:
     if not cefDictValue.get() or not cefDictValue.get().IsValid():
         raise RuntimeError("Invalid CefDictionaryValue")
     if nestingLevel > MAX_NESTING_LEVEL:
@@ -275,13 +279,20 @@ cdef void FillCefDict(
     for pyKey, value in pyDict.items():
         PyToCefString(pyKey, cefKey)
         PyToCefValue(browserId, frameId, value,
-                     DictItem(cefDictValue.get(), cefKey), nestingLevel)
+                     DictItem(cefDictValue.get(), cefKey),
+                     nestingLevel, callbackIds)
 
 cdef void PyListToExistingCefListValue(
         int browserId,
         object frameId,
         list pyList,
         const CefRefPtr[CefListValue]& cefListValue) except *:
-    # When sending process messages you must use an existing
-    # CefListValue, see browser.pyx > SendProcessMessage().
-    FillCefList(browserId, frameId, pyList, cefListValue, 0)
+    # Fills the existing argument list of a message (see browser.pyx >
+    # SendProcessMessage()). On failure the message is not sent, so the
+    # python callbacks that this conversion registered are discarded.
+    cdef list callbackIds = []
+    try:
+        FillCefList(browserId, frameId, pyList, cefListValue, 0, callbackIds)
+    except:
+        DiscardPythonCallbacks(callbackIds)
+        raise

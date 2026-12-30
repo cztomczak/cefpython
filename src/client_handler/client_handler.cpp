@@ -8,7 +8,11 @@
 
 #include "client_handler.h"
 #include "common/cefpython_public_api.h"
+#include "include/base/cef_bind.h"
+#include "include/base/cef_callback.h"
 #include "include/base/cef_logging.h"
+#include "include/cef_task.h"
+#include "include/wrapper/cef_closure_task.h"
 
 #if defined(OS_WIN)
 #include <Shellapi.h>
@@ -117,6 +121,63 @@ bool ClientHandler::OnProcessMessageReceived(
                           " messageName=ExecutePythonCallback";
             return false;
         }
+    } else if (messageName == "ReleasePythonCallback") {
+        CefRefPtr<CefListValue> arguments = message->GetArgumentList();
+        if (arguments->GetSize() == 1
+                && arguments->GetType(0) == VTYPE_INT) { // callbackId
+            RemovePythonCallback(browser->GetIdentifier(),
+                                 frame->GetIdentifier(),
+                                 arguments->GetInt(0));
+            return true;
+        } else {
+            LOG(ERROR) << "OnProcessMessageReceived():"
+                          " invalid arguments,"
+                          " messageName=ReleasePythonCallback";
+            return false;
+        }
     }
     return false;
+}
+
+
+// ----------------------------------------------------------------------------
+// CefFrameHandler
+// ----------------------------------------------------------------------------
+
+
+// A replaced main frame leaves CefBrowser some time after OnFrameDestroyed()
+// and without another event: soon, once its page is unloaded, or minutes
+// later, once its page is evicted from the back/forward cache.
+const int64_t kUnloadedFrameCheckDelayMs = 2000;
+const int64_t kCachedFrameCheckDelayMs = 60000;
+
+static void CheckDestroyedFrame(int browserId, const CefString& frameId,
+                                int64_t nextDelayMs) {
+    if (RemoveDestroyedFrameCallbacks(browserId, frameId)) {
+        CefPostDelayedTask(TID_UI, CefCreateClosureTask(base::BindOnce(
+                &CheckDestroyedFrame, browserId, frameId,
+                kCachedFrameCheckDelayMs)), nextDelayMs);
+    }
+}
+
+void ClientHandler::OnFrameAttached(CefRefPtr<CefBrowser> browser,
+                                    CefRefPtr<CefFrame> frame,
+                                    bool reattached)
+{
+    REQUIRE_UI_THREAD();
+    if (reattached) {
+        // The page was restored from the back/forward cache.
+        SendDeferredJavascriptReleases(browser->GetIdentifier(), frame);
+    }
+}
+
+void ClientHandler::OnFrameDestroyed(CefRefPtr<CefBrowser> browser,
+                                     CefRefPtr<CefFrame> frame)
+{
+    REQUIRE_UI_THREAD();
+    // Not valid after OnBeforeClose(), which drops all the callbacks.
+    if (browser->IsValid()) {
+        CheckDestroyedFrame(browser->GetIdentifier(), frame->GetIdentifier(),
+                            kUnloadedFrameCheckDelayMs);
+    }
 }

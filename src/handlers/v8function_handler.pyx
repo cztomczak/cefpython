@@ -18,9 +18,11 @@ cdef public void V8FunctionHandler_Execute(
     cdef py_string funcName
     cdef object func
     cdef list funcArgs
-    cdef object returnValue
     cdef py_string errorMessage
     try:
+        # Before the lookup: when the call is rejected the arguments are
+        # dropped, which releases their javascript callbacks.
+        funcArgs = CefListValueToPyList(cefBrowser, cefFuncArgs)
         pyBrowser = GetPyBrowser(cefBrowser, "V8FunctionHandler_Execute")
         cefFrame = cefBrowser.get().GetFrameByName(frameId)
         if cefFrame.get():
@@ -44,7 +46,6 @@ cdef public void V8FunctionHandler_Execute(
             if pyFrame:
                 pyFrame.ExecuteJavascript("throw '%s';" % errorMessage)
             return
-        funcArgs = CefListValueToPyList(cefBrowser, cefFuncArgs)
         func(*funcArgs)
     except:
         (exc_type, exc_value, exc_trace) = sys.exc_info()
