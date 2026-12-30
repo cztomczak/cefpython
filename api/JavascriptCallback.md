@@ -7,6 +7,8 @@ You can pass a callback function from Javascript to Python, when you do that, wh
 
 If you call the javascript callback and it fails, instead of js exception what you get is a python exception that exits the application by default (see sys.excepthook in examples). 
 
+A JavascriptCallback can be called more than once. When its last Python reference is dropped, the renderer is told to release the javascript function (a page in the back/forward cache is told when it is restored). A Python function passed to [Call](#call) is released after javascript no longer references it and V8 has garbage-collected it, which may take a while, or shortly after its page is unloaded (a page in the back/forward cache is unloaded when it leaves the cache). If a Python function keeps a JavascriptCallback and that javascript function keeps the Python function, neither is released until the page is unloaded or the browser is closed. Clear one of the references when you unsubscribe.
+
 See also [JavascriptBindings](JavascriptBindings.md).
 
 See also [Issue #11](../issues/11) (Throw JS / Python exceptions according to execution context).
@@ -66,4 +68,4 @@ Get this callback's identifier.
 | --- | --- |
 | __Return__ | string |
 
-Get the javascript function's name. If that is an anonymous function you will get some random name like "É☺«".
+Get the javascript function's name. If that is an anonymous function you will get some random name like "É☺«". If that is a Python function that was passed to [Call](#call) and that javascript passes back, the name is "bound python_callback".

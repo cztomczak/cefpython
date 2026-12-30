@@ -313,6 +313,7 @@ cdef unique_ptr[MainMessageLoopExternalPump] g_external_message_pump
 cdef py_bool g_MessageLoop_called = False
 cdef py_bool g_MessageLoopWork_called = False
 cdef py_bool g_cef_initialized_successfully = False
+cdef py_bool g_shutdown_called = False
 
 cdef dict g_globalClientCallbacks = {}
 
@@ -968,6 +969,8 @@ def QuitMessageLoop():
 
 def Shutdown():
     Debug("Shutdown()")
+    global g_shutdown_called
+    g_shutdown_called = True
 
     # Run some message loop work, force closing browsers and then run
     # some message loop work again for the browsers to close cleanly.

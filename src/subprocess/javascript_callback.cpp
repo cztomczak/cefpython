@@ -8,6 +8,7 @@
 #include "v8utils.h"
 #include "cefpython_app.h"
 #include "include/base/cef_logging.h"
+#include "include/cef_parser.h"
 
 template<typename T>
 inline std::string AnyToString(const T& value)
@@ -30,21 +31,19 @@ CefString PutJavascriptCallback(
     // {"what":"javascript-callback","callbackId":123,
     //  "frameId":"123","inMainFrameProcess":true,"functionName":"xx"}
     int callbackId = ++g_jsCallbackMaxId;
-    CefString frameId = frame->GetIdentifier();
     bool inMainFrameProcess = IsInMainFrameProcess(frame->GetBrowser(),
                                                    frame);
-    CefString functionName = jsCallback->GetFunctionName();
+    // The function name comes from the page, so it must be escaped.
+    CefRefPtr<CefDictionaryValue> data = CefDictionaryValue::Create();
+    data->SetString("what", "javascript-callback");
+    data->SetInt("callbackId", callbackId);
+    data->SetString("frameId", frame->GetIdentifier());
+    data->SetBool("inMainFrameProcess", inMainFrameProcess);
+    data->SetString("functionName", jsCallback->GetFunctionName());
+    CefRefPtr<CefValue> value = CefValue::Create();
+    value->SetDictionary(data);
     std::string strCallbackId = "####cefpython####";
-    strCallbackId.append("{");
-    // JSON format allows only for double quotes.
-    strCallbackId.append("\"what\":\"javascript-callback\"");
-    strCallbackId.append(",\"callbackId\":").append(AnyToString(callbackId));
-    strCallbackId.append(",\"frameId\":\"").append(AnyToString(frameId));
-    strCallbackId.append("\",\"inMainFrameProcess\":")
-            .append(inMainFrameProcess ? "true" : "false");
-    strCallbackId.append(",\"functionName\":\"").append(functionName) \
-            .append("\"");
-    strCallbackId.append("}");
+    strCallbackId.append(CefWriteJSON(value, JSON_WRITER_DEFAULT).ToString());
     g_jsCallbackMap.insert(std::make_pair(
             callbackId,
             std::make_pair(frame, jsCallback)));
@@ -70,7 +69,11 @@ bool ExecuteJavascriptCallback(int callbackId, CefRefPtr<CefListValue> args) {
     CefRefPtr<CefFrame> frame = it->second.first;
     CefRefPtr<CefV8Value> callback = it->second.second;
     CefRefPtr<CefV8Context> context = frame->GetV8Context();
-    context->Enter();
+    if (!context.get() || !context->Enter()) {
+        LOG(ERROR) << "[renderer] ExecuteJavascriptCallback():"
+                      " cannot enter the frame's V8 context";
+        return false;
+    }
     CefV8ValueList v8Arguments = CefListValueToCefV8ValueList(args);
     CefRefPtr<CefV8Value> v8ReturnValue = callback->ExecuteFunction(
             nullptr, v8Arguments);
@@ -107,4 +110,8 @@ void RemoveJavascriptCallbacksForFrame(CefRefPtr<CefFrame> frame) {
             ++it;
         }
     }
+}
+
+void RemoveJavascriptCallback(int callbackId) {
+    g_jsCallbackMap.erase(callbackId);
 }

@@ -103,9 +103,9 @@ cdef void RemovePyFrame(int browserId, str frameId) except *:
         del pyFrame
         del g_pyFrames[uniqueFrameId]
         g_unreferenced_frames.append(uniqueFrameId)
-        RemovePythonCallbacksForFrame(frameId)
     else:
         Debug("RemovePyFrame() FAILED: uniqueFrameId = %s" % uniqueFrameId)
+    RemovePythonCallbacksForFrame(frameId)
 
 cdef void RemovePyFramesForBrowser(int browserId) except *:
     # Called from LifespanHandler_BeforeClose().
@@ -253,6 +253,9 @@ cdef class PyFrame:
     cpdef py_void SendProcessMessage(self, cef_process_id_t targetProcess,
             py_string frameId, py_string messageName, list pyArguments
             ) :
+        # Get the frame first: a destroyed frame must raise before python
+        # callbacks are registered for a message that is not sent.
+        cdef CefRefPtr[CefFrame] cefFrame = self.GetCefFrame()
         cdef CefRefPtr[CefProcessMessage] message = \
                 CefProcessMessage_Create(PyToCefStringValue(messageName))
         # This does not work, no idea why, the CEF implementation
@@ -268,6 +271,6 @@ cdef class PyFrame:
                 messageName,
                 message.get().GetArgumentList().get().GetSize()))
 
-        self.GetCefFrame().get().SendProcessMessage(targetProcess, message)
+        cefFrame.get().SendProcessMessage(targetProcess, message)
 
 

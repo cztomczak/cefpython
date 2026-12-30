@@ -138,29 +138,31 @@ cdef public void LifespanHandler_OnBeforeClose(
         #       4. Close main window (not popup)
         pyBrowser = GetPyBrowser(cefBrowser, "OnBeforeClose")
         callback = pyBrowser.GetClientCallback("OnBeforeClose")
-        if callback:
-            callback(browser=pyBrowser)
+        try:
+            if callback:
+                callback(browser=pyBrowser)
+        finally:
+            # Flush cookies to disk. Temporary solution for Issue #365.
+            # A similar call is made in Browser.CloseBrowser.
+            cefBrowser.get().GetHost().get().GetRequestContext().get() \
+                    .GetCookieManager(
+                            <CefRefPtr[CefCompletionCallback]?>nullptr) \
+                    .get().FlushStore(<CefRefPtr[CefCompletionCallback]?>nullptr)
 
-        # Flush cookies to disk. Temporary solution for Issue #365.
-        # A similar call is made in Browser.CloseBrowser.
-        cefBrowser.get().GetHost().get().GetRequestContext().get() \
-                .GetCookieManager(
-                        <CefRefPtr[CefCompletionCallback]?>nullptr) \
-                .get().FlushStore(<CefRefPtr[CefCompletionCallback]?>nullptr)
+            browserId = pyBrowser.GetIdentifier()
+            pyBrowser.cefBrowser.Assign(nullptr)
+            cefBrowser.Assign(nullptr)
+            del pyBrowser
 
-        browserId = pyBrowser.GetIdentifier()
-        pyBrowser.cefBrowser.Assign(nullptr)
-        cefBrowser.Assign(nullptr)
-        del pyBrowser
+            RemovePythonCallbacksForBrowser(browserId)
+            RemoveDeferredJavascriptReleases(browserId)
+            RemovePyFramesForBrowser(browserId)
+            RemovePyBrowser(browserId)
 
-        RemovePythonCallbacksForBrowser(browserId)
-        RemovePyFramesForBrowser(browserId)
-        RemovePyBrowser(browserId)
-
-        if g_MessageLoop_called and not len(g_pyBrowsers):
-            # Automatically quit message loop when last browser was closed.
-            # This is required for hello_world.py example to work.
-            PostTask(TID_UI, QuitMessageLoop)
+            if g_MessageLoop_called and not len(g_pyBrowsers):
+                # Automatically quit message loop when last browser was closed.
+                # This is required for hello_world.py example to work.
+                PostTask(TID_UI, QuitMessageLoop)
     except:
         (exc_type, exc_value, exc_trace) = sys.exc_info()
         sys.excepthook(exc_type, exc_value, exc_trace)

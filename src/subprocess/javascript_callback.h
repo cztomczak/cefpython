@@ -11,3 +11,5 @@ CefString PutJavascriptCallback(
 bool ExecuteJavascriptCallback(int callbackId, CefRefPtr<CefListValue> args);
 
 void RemoveJavascriptCallbacksForFrame(CefRefPtr<CefFrame> frame);
+
+void RemoveJavascriptCallback(int callbackId);
