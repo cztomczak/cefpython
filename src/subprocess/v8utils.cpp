@@ -2,185 +2,133 @@
 // All rights reserved. Licensed under BSD 3-clause license.
 // Project website: https://github.com/cztomczak/cefpython
 
-// CefListValue->SetXxxx() functions need first param to be be cast
-// to (int) because GetSize() returns size_t and generates a warning
-// when compiling on VS2008 for x64 platform. Issue reported here:
-// https://github.com/cztomczak/cefpython/issues/165
-
 #include "v8utils.h"
 #include "javascript_callback.h"
 #include "include/base/cef_logging.h"
 #include "cefpython_app.h"
-#include <sstream>
+#include <cstdio>
 
 // ----------------------------------------------------------------------------
 // V8 values to CEF values.
 // ----------------------------------------------------------------------------
 
-CefRefPtr<CefListValue> V8ValueListToCefListValue(
-        const CefV8ValueList& v8List) {
-    // typedef std::vector<CefRefPtr<CefV8Value> > CefV8ValueList;
-    CefRefPtr<CefListValue> listValue = CefListValue::Create();
-    for (CefV8ValueList::const_iterator it = v8List.begin(); it != v8List.end(); \
-            ++it) {
-        CefRefPtr<CefV8Value> v8Value = *it;
-        V8ValueAppendToCefListValue(v8Value, listValue);
-    }
-    return listValue;
-}
+// The callback argument list starts at level 0; depth increments when
+// entering each nested array or object.
+static const int kMaxNestingLevel = 8;
 
-void V8ValueAppendToCefListValue(CefRefPtr<CefV8Value> v8Value,
-                                 CefRefPtr<CefListValue> listValue,
-                                 int nestingLevel) {
-    if (!v8Value->IsValid()) {
-        LOG(ERROR) << "[renderer] V8ValueAppendToCefListValue():"
-                      " IsValid() failed";
+static CefRefPtr<CefDictionaryValue> V8ObjectToCefDictionaryValue(
+        const CefRefPtr<CefV8Value>& v8Object,
+        int nestingLevel);
+
+template<class Container, class Key>
+static void V8ValueToCefValue(
+        const CefRefPtr<Container>& dest, const Key& key,
+        const CefRefPtr<CefV8Value>& v8Value,
+        int nestingLevel) {
+    if (!v8Value) {
+        LOG(ERROR) << "[renderer] V8ValueToCefValue():"
+                      " v8Value is null";
+        dest->SetNull(key);
         return;
     }
-    if (nestingLevel > 8) {
-        LOG(ERROR) << "[renderer] V8ValueAppendToCefListValue():"
-                      " max nesting level (8) exceeded";
+    if (!v8Value->IsValid()) {
+        LOG(ERROR) << "[renderer] V8ValueToCefValue():"
+                      " IsValid() failed";
+        dest->SetNull(key);
         return;
     }
     if (v8Value->IsUndefined() || v8Value->IsNull()) {
-        listValue->SetNull((int)listValue->GetSize());
+        dest->SetNull(key);
     } else if (v8Value->IsBool()) {
-        listValue->SetBool((int)listValue->GetSize(), v8Value->GetBoolValue());
+        dest->SetBool(key, v8Value->GetBoolValue());
     } else if (v8Value->IsInt()) {
-        listValue->SetInt((int)listValue->GetSize(), v8Value->GetIntValue());
+        dest->SetInt(key, v8Value->GetIntValue());
     } else if (v8Value->IsUInt()) {
         uint32_t uint32_value = v8Value->GetUIntValue();
-        CefRefPtr<CefBinaryValue> binaryValue = CefBinaryValue::Create(
-            &uint32_value, sizeof(uint32_value));
-        listValue->SetBinary((int)listValue->GetSize(), binaryValue);
+        dest->SetBinary(key, CefBinaryValue::Create(
+                &uint32_value, sizeof(uint32_value)));
     } else if (v8Value->IsDouble()) {
-        listValue->SetDouble((int)listValue->GetSize(),
-                             v8Value->GetDoubleValue());
+        dest->SetDouble(key, v8Value->GetDoubleValue());
     } else if (v8Value->IsDate()) {
         // TODO: convert CefBaseTime / CefTime from GetDateValue().
-        listValue->SetNull((int)listValue->GetSize());
+        dest->SetNull(key);
     } else if (v8Value->IsString()) {
-        listValue->SetString((int)listValue->GetSize(), v8Value->GetStringValue());
+        dest->SetString(key, v8Value->GetStringValue());
     } else if (v8Value->IsArray()) {
         // Check for IsArray() must happen before the IsObject() check.
-        int length = v8Value->GetArrayLength();
         CefRefPtr<CefListValue> newListValue = CefListValue::Create();
-        for (int i = 0; i < length; ++i) {
-            V8ValueAppendToCefListValue(v8Value->GetValue(i), newListValue,
-                    nestingLevel + 1);
+        if (nestingLevel + 1 > kMaxNestingLevel) {
+            // Attach the empty depth-9 container so the browser raises the
+            // nesting limit error (matching V8ObjectToCefDictionaryValue).
+            LOG(ERROR) << "[renderer] V8ValueToCefValue():"
+                          " max nesting level (" << kMaxNestingLevel
+                       << ") exceeded";
+        } else {
+            int length = v8Value->GetArrayLength();
+            for (int i = 0; i < length; ++i) {
+                V8ValueToCefValue(newListValue, static_cast<size_t>(i),
+                                  v8Value->GetValue(i),
+                                  nestingLevel + 1);
+            }
         }
-        listValue->SetList((int)listValue->GetSize(), newListValue);
+        dest->SetList(key, newListValue);
     } else if (v8Value->IsFunction()) {
         // Check for IsFunction() must happen before the IsObject() check.
         if (CefV8Context::InContext()) {
-            CefRefPtr<CefV8Context> context = \
+            CefRefPtr<CefV8Context> context =
                     CefV8Context::GetCurrentContext();
             CefRefPtr<CefFrame> frame = context->GetFrame();
             std::string strCallbackId = PutJavascriptCallback(frame, v8Value);
             /* strCallbackId = '####cefpython####' \
                                '{"what"=>"javascript-callback", ..}' */
-            listValue->SetString((int)listValue->GetSize(), strCallbackId);
+            dest->SetString(key, strCallbackId);
         } else {
-            listValue->SetNull((int)listValue->GetSize());
-            LOG(ERROR) << "[renderer] V8ValueAppendToCefListValue():"
+            dest->SetNull(key);
+            LOG(ERROR) << "[renderer] V8ValueToCefValue():"
                           " not in V8 context";
-            return;
         }
     } else if (v8Value->IsObject()) {
         // Check for IsObject() must happen after the IsArray()
         // and IsFunction() checks.
-        listValue->SetDictionary((int)listValue->GetSize(),
-                V8ObjectToCefDictionaryValue(v8Value, nestingLevel + 1));
+        dest->SetDictionary(key, V8ObjectToCefDictionaryValue(
+                v8Value, nestingLevel + 1));
     } else {
-        listValue->SetNull((int)listValue->GetSize());
-        LOG(ERROR) << "[renderer] V8ValueAppendToCefListValue():"
+        dest->SetNull(key);
+        LOG(ERROR) << "[renderer] V8ValueToCefValue():"
                       " unknown V8 type";
     }
 }
 
-CefRefPtr<CefDictionaryValue> V8ObjectToCefDictionaryValue(
-                                    CefRefPtr<CefV8Value> v8Object,
-                                    int nestingLevel) {
-    if (!v8Object->IsValid()) {
-        LOG(ERROR) << "[renderer] V8ObjectToCefDictionaryValue():"
-                      " IsValid() failed";
-        return CefDictionaryValue::Create();
+CefRefPtr<CefListValue> V8ValueListToCefListValue(
+        const CefV8ValueList& v8List) {
+    // typedef std::vector<CefRefPtr<CefV8Value> > CefV8ValueList;
+    CefRefPtr<CefListValue> listValue = CefListValue::Create();
+    for (size_t i = 0; i < v8List.size(); ++i) {
+        V8ValueToCefValue(listValue, i, v8List[i], 0);
     }
-    if (nestingLevel > 8) {
-        LOG(ERROR) << "[renderer] V8ObjectToCefDictionaryValue():"
-                      " max nesting level (8) exceeded";
-        return CefDictionaryValue::Create();
-    }
-    if (!v8Object->IsObject()) {
-        LOG(ERROR) << "[renderer] V8ObjectToCefDictionaryValue():"
-                      " IsObject() failed";
-        return CefDictionaryValue::Create();
-    }
+    return listValue;
+}
+
+static CefRefPtr<CefDictionaryValue> V8ObjectToCefDictionaryValue(
+        const CefRefPtr<CefV8Value>& v8Object,
+        int nestingLevel) {
     CefRefPtr<CefDictionaryValue> ret = CefDictionaryValue::Create();
+    if (nestingLevel > kMaxNestingLevel) {
+        // Return an empty depth-9 container so the browser raises the nesting
+        // limit error (matching the IsArray() branch in V8ValueToCefValue).
+        LOG(ERROR) << "[renderer] V8ObjectToCefDictionaryValue():"
+                      " max nesting level (" << kMaxNestingLevel
+                   << ") exceeded";
+        return ret;
+    }
     std::vector<CefString> keys;
     if (!v8Object->GetKeys(keys)) {
         LOG(ERROR) << "[renderer] V8ObjectToCefDictionaryValue():"
                       " GetKeys() failed";
         return ret;
     }
-    for (std::vector<CefString>::iterator it = keys.begin(); \
-            it != keys.end(); ++it) {
-        CefString key = *it;
-        CefRefPtr<CefV8Value> v8Value = v8Object->GetValue(key);
-        if (v8Value->IsUndefined() || v8Value->IsNull()) {
-            ret->SetNull(key);
-        } else if (v8Value->IsBool()) {
-            ret->SetBool(key, v8Value->GetBoolValue());
-        } else if (v8Value->IsInt()) {
-            ret->SetInt(key, v8Value->GetIntValue());
-        } else if (v8Value->IsUInt()) {
-            uint32_t uint32_value = v8Value->GetUIntValue();
-            CefRefPtr<CefBinaryValue> binaryValue = CefBinaryValue::Create(
-                &uint32_value, sizeof(uint32_value));
-            ret->SetBinary(key, binaryValue);
-        } else if (v8Value->IsDouble()) {
-            ret->SetDouble(key, v8Value->GetDoubleValue());
-        } else if (v8Value->IsDate()) {
-            // TODO: convert CefBaseTime / CefTime from GetDateValue().
-            ret->SetNull(key);
-        } else if (v8Value->IsString()) {
-            ret->SetString(key, v8Value->GetStringValue());
-        } else if (v8Value->IsArray()) {
-            // Check for IsArray() must happen before the IsObject() check.
-            int length = v8Value->GetArrayLength();
-            CefRefPtr<CefListValue> newListValue = CefListValue::Create();
-            for (int i = 0; i < length; ++i) {
-                V8ValueAppendToCefListValue(v8Value->GetValue(i), newListValue,
-                        nestingLevel + 1);
-            }
-            ret->SetList(key, newListValue);
-        } else if (v8Value->IsFunction()) {
-            // Check for IsFunction() must happen before the IsObject() check.
-            if (CefV8Context::InContext()) {
-                CefRefPtr<CefV8Context> context = \
-                        CefV8Context::GetCurrentContext();
-                CefRefPtr<CefFrame> frame = context->GetFrame();
-                std::string strCallbackId = PutJavascriptCallback(
-                        frame, v8Value);
-                /* strCallbackId = '####cefpython####' \
-                                   '{"what"=>"javascript-callback", ..}' */
-                ret->SetString(key, strCallbackId);
-            } else {
-                ret->SetNull(key);
-                LOG(ERROR) << "[renderer]"
-                              " V8ObjectToCefDictionaryValue():"
-                              " not in V8 context";
-            }
-        } else if (v8Value->IsObject()) {
-            // Check for IsObject() must happen after the IsArray()
-            // and IsFunction() checks.
-            ret->SetDictionary(key,
-                    V8ObjectToCefDictionaryValue(v8Value, nestingLevel + 1));
-        } else {
-            ret->SetNull(key);
-            LOG(ERROR) << "[renderer] V8ObjectToCefDictionaryValue():"
-                          " unknown V8 type";
-        }
+    for (const CefString& key : keys) {
+        V8ValueToCefValue(ret, key, v8Object->GetValue(key), nestingLevel);
     }
     return ret;
 }
@@ -196,97 +144,101 @@ struct PythonCallback {
     char uniqueCefBinaryValueSize[16];
 };
 
-template<typename T>
-inline std::string AnyToString(const T& value)
-{
-    std::ostringstream oss;
-    oss << value;
-    return oss.str();
+static CefRefPtr<CefV8Value> CefListValueToV8Value(
+        const CefRefPtr<CefListValue>& listValue,
+        int nestingLevel);
+
+template<class Container, class Key>
+static CefRefPtr<CefV8Value> CefValueToV8Value(
+        const CefRefPtr<Container>& source, const Key& key,
+        int nestingLevel) {
+    cef_value_type_t valueType = source->GetType(key);
+    if (valueType == VTYPE_NULL) {
+        return CefV8Value::CreateNull();
+    } else if (valueType == VTYPE_BOOL) {
+        return CefV8Value::CreateBool(source->GetBool(key));
+    } else if (valueType == VTYPE_INT) {
+        return CefV8Value::CreateInt(source->GetInt(key));
+    } else if (valueType == VTYPE_DOUBLE) {
+        return CefV8Value::CreateDouble(source->GetDouble(key));
+    } else if (valueType == VTYPE_STRING) {
+        return CefV8Value::CreateString(source->GetString(key));
+    } else if (valueType == VTYPE_BINARY) {
+        CefRefPtr<CefBinaryValue> binaryValue = source->GetBinary(key);
+        if (!binaryValue || !binaryValue->IsValid()) {
+            LOG(ERROR) << "[renderer] CefValueToV8Value():"
+                          " invalid binary value, setting value to null";
+            return CefV8Value::CreateNull();
+        }
+        PythonCallback pyCallback;
+        if (binaryValue->GetSize() == sizeof(pyCallback) &&
+                binaryValue->GetData(&pyCallback, sizeof(pyCallback), 0) ==
+                    sizeof(pyCallback)) {
+            CefRefPtr<CefV8Handler> v8FunctionHandler =
+                    new V8FunctionHandler(nullptr, pyCallback.callbackId);
+            // You must provide a function name to
+            // CefV8Value::CreateFunction(), otherwise it fails.
+            char callbackName[32];
+            std::snprintf(callbackName, sizeof(callbackName),
+                          "python_callback_%d", pyCallback.callbackId);
+            return CefV8Value::CreateFunction(
+                    callbackName, v8FunctionHandler);
+        } else {
+            LOG(ERROR) << "[renderer] CefValueToV8Value():"
+                          " unknown binary value, setting value to null";
+            return CefV8Value::CreateNull();
+        }
+    } else if (valueType == VTYPE_DICTIONARY) {
+        return CefDictionaryValueToV8Value(
+                source->GetDictionary(key), nestingLevel + 1);
+    } else if (valueType == VTYPE_LIST) {
+        return CefListValueToV8Value(
+                source->GetList(key), nestingLevel + 1);
+    } else {
+        LOG(ERROR) << "[renderer] CefValueToV8Value():"
+                      " unknown type, setting value to null";
+        return CefV8Value::CreateNull();
+    }
 }
 
 CefV8ValueList CefListValueToCefV8ValueList(
-        CefRefPtr<CefListValue> listValue) {
+        const CefRefPtr<CefListValue>& listValue) {
     // CefV8ValueList = typedef std::vector<CefRefPtr<CefV8Value> >
     CefV8ValueList v8ValueVector;
-    CefRefPtr<CefV8Value> v8List = CefListValueToV8Value(listValue);
-    int v8ListLength = v8List->GetArrayLength();
-    for (int i = 0; i < v8ListLength; ++i) {
-        v8ValueVector.push_back(v8List->GetValue(i));
+    if (!listValue || !listValue->IsValid()) {
+        LOG(ERROR) << "[renderer] CefListValueToCefV8ValueList():"
+                      " CefListValue is invalid";
+        return v8ValueVector;
+    }
+    size_t listSize = listValue->GetSize();
+    v8ValueVector.reserve(listSize);
+    for (size_t i = 0; i < listSize; ++i) {
+        v8ValueVector.push_back(
+                CefValueToV8Value(listValue, i, 0));
     }
     return v8ValueVector;
 }
 
-CefRefPtr<CefV8Value> CefListValueToV8Value(
-        CefRefPtr<CefListValue> listValue,
+static CefRefPtr<CefV8Value> CefListValueToV8Value(
+        const CefRefPtr<CefListValue>& listValue,
         int nestingLevel) {
-    if (!listValue->IsValid()) {
+    if (!listValue || !listValue->IsValid()) {
         LOG(ERROR) << "[renderer] CefListValueToV8Value():"
-                      " CefDictionaryValue is invalid";
+                      " CefListValue is invalid";
         return CefV8Value::CreateNull();
     }
-    if (nestingLevel > 8) {
+    if (nestingLevel > kMaxNestingLevel) {
         LOG(ERROR) << "[renderer] CefListValueToV8Value():"
-                      " max nesting level (8) exceeded";
+                      " max nesting level (" << kMaxNestingLevel
+                   << ") exceeded";
         return CefV8Value::CreateNull();
     }
-    int listSize = (int)listValue->GetSize();
-    CefRefPtr<CefV8Value> ret = CefV8Value::CreateArray(listSize);
-    CefRefPtr<CefBinaryValue> binaryValue;
-    PythonCallback pyCallback;
-    CefRefPtr<CefV8Handler> v8FunctionHandler;
-    for (int key = 0; key < listSize; ++key) {
-        cef_value_type_t valueType = listValue->GetType(key);
-        bool success;
-        std::string callbackName = "python_callback_";
-        if (valueType == VTYPE_NULL) {
-            success = ret->SetValue(key,
-                    CefV8Value::CreateNull());
-        } else if (valueType == VTYPE_BOOL) {
-            success = ret->SetValue(key,
-                    CefV8Value::CreateBool(listValue->GetBool(key)));
-        } else if (valueType == VTYPE_INT) {
-            success = ret->SetValue(key,
-                    CefV8Value::CreateInt(listValue->GetInt(key)));
-        } else if (valueType == VTYPE_DOUBLE) {
-            success = ret->SetValue(key,
-                    CefV8Value::CreateDouble(listValue->GetDouble(key)));
-        } else if (valueType == VTYPE_STRING) {
-            success = ret->SetValue(key,
-                    CefV8Value::CreateString(listValue->GetString(key)));
-        } else if (valueType == VTYPE_BINARY) {
-            binaryValue = listValue->GetBinary(key);
-            if (binaryValue->GetSize() == sizeof(pyCallback)) {
-                binaryValue->GetData(&pyCallback, sizeof(pyCallback), 0);
-                v8FunctionHandler = new V8FunctionHandler(
-                        nullptr, pyCallback.callbackId);
-                // You must provide a function name to
-                // CefV8Value::CreateFunction(), otherwise it fails.
-                callbackName.append(AnyToString(pyCallback.callbackId));
-                success = ret->SetValue(key,
-                                CefV8Value::CreateFunction(
-                                        callbackName, v8FunctionHandler));
-            } else {
-                LOG(ERROR) << "[renderer] CefListValueToV8Value():"
-                              " unknown binary value, setting value to null";
-                success = ret->SetValue(key, CefV8Value::CreateNull());
-            }
-        } else if (valueType == VTYPE_DICTIONARY) {
-            success = ret->SetValue(key,
-                    CefDictionaryValueToV8Value(
-                            listValue->GetDictionary(key),
-                            nestingLevel + 1));
-        } else if (valueType == VTYPE_LIST) {
-            success = ret->SetValue(key,
-                    CefListValueToV8Value(
-                            listValue->GetList(key),
-                            nestingLevel + 1));
-        } else {
-            LOG(ERROR) << "[renderer] CefListValueToV8Value():"
-                          " unknown type, setting value to null";
-            success = ret->SetValue(key,
-                    CefV8Value::CreateNull());
-        }
-        if (!success) {
+    size_t listSize = listValue->GetSize();
+    CefRefPtr<CefV8Value> ret = CefV8Value::CreateArray(
+            static_cast<int>(listSize));
+    for (size_t i = 0; i < listSize; ++i) {
+        if (!ret->SetValue(static_cast<int>(i),
+                           CefValueToV8Value(listValue, i, nestingLevel))) {
             LOG(ERROR) << "[renderer] CefListValueToV8Value():"
                           " ret->SetValue() failed";
         }
@@ -295,16 +247,17 @@ CefRefPtr<CefV8Value> CefListValueToV8Value(
 }
 
 CefRefPtr<CefV8Value> CefDictionaryValueToV8Value(
-        CefRefPtr<CefDictionaryValue> dictValue,
+        const CefRefPtr<CefDictionaryValue>& dictValue,
         int nestingLevel) {
-    if (!dictValue->IsValid()) {
+    if (!dictValue || !dictValue->IsValid()) {
         LOG(ERROR) << "[renderer] CefDictionaryValueToV8Value():"
                       " CefDictionaryValue is invalid";
         return CefV8Value::CreateNull();
     }
-    if (nestingLevel > 8) {
+    if (nestingLevel > kMaxNestingLevel) {
         LOG(ERROR) << "[renderer] CefDictionaryValueToV8Value():"
-                      " max nesting level (8) exceeded";
+                      " max nesting level (" << kMaxNestingLevel
+                   << ") exceeded";
         return CefV8Value::CreateNull();
     }
     std::vector<CefString> keys;
@@ -314,75 +267,10 @@ CefRefPtr<CefV8Value> CefDictionaryValueToV8Value(
         return CefV8Value::CreateNull();
     }
     CefRefPtr<CefV8Value> ret = CefV8Value::CreateObject(nullptr, nullptr);
-    CefRefPtr<CefBinaryValue> binaryValue;
-    PythonCallback pyCallback;
-    CefRefPtr<CefV8Handler> v8FunctionHandler;
-    for (std::vector<CefString>::iterator it = keys.begin(); \
-            it != keys.end(); ++it) {
-        CefString key = *it;
-        cef_value_type_t valueType = dictValue->GetType(key);
-        bool success;
-        std::string callbackName = "python_callback_";
-        if (valueType == VTYPE_NULL) {
-            success = ret->SetValue(key,
-                    CefV8Value::CreateNull(),
-                    V8_PROPERTY_ATTRIBUTE_NONE);
-        } else if (valueType == VTYPE_BOOL) {
-            success = ret->SetValue(key,
-                    CefV8Value::CreateBool(dictValue->GetBool(key)),
-                    V8_PROPERTY_ATTRIBUTE_NONE);
-        } else if (valueType == VTYPE_INT) {
-            success = ret->SetValue(key,
-                    CefV8Value::CreateInt(dictValue->GetInt(key)),
-                    V8_PROPERTY_ATTRIBUTE_NONE);
-        } else if (valueType == VTYPE_DOUBLE) {
-            success = ret->SetValue(key,
-                    CefV8Value::CreateDouble(dictValue->GetDouble(key)),
-                    V8_PROPERTY_ATTRIBUTE_NONE);
-        } else if (valueType == VTYPE_STRING) {
-            success = ret->SetValue(key,
-                    CefV8Value::CreateString(dictValue->GetString(key)),
-                    V8_PROPERTY_ATTRIBUTE_NONE);
-        } else if (valueType == VTYPE_BINARY) {
-            binaryValue = dictValue->GetBinary(key);
-            if (binaryValue->GetSize() == sizeof(pyCallback)) {
-                binaryValue->GetData(&pyCallback, sizeof(pyCallback), 0);
-                v8FunctionHandler = new V8FunctionHandler(
-                        nullptr, pyCallback.callbackId);
-                // You must provide a function name to
-                // CefV8Value::CreateFunction(), otherwise it fails.
-                callbackName.append(AnyToString(pyCallback.callbackId));
-                success = ret->SetValue(key,
-                                CefV8Value::CreateFunction(
-                                        callbackName, v8FunctionHandler),
-                                V8_PROPERTY_ATTRIBUTE_NONE);
-            } else {
-                LOG(ERROR) << "[renderer] CefListValueToV8Value():"
-                              " unknown binary value, setting value to null";
-                success = ret->SetValue(key,
-                        CefV8Value::CreateNull(),
-                        V8_PROPERTY_ATTRIBUTE_NONE);
-            }
-        } else if (valueType == VTYPE_DICTIONARY) {
-            success = ret->SetValue(key,
-                    CefDictionaryValueToV8Value(
-                            dictValue->GetDictionary(key),
-                            nestingLevel + 1),
-                    V8_PROPERTY_ATTRIBUTE_NONE);
-        } else if (valueType == VTYPE_LIST) {
-            success = ret->SetValue(key,
-                    CefListValueToV8Value(
-                            dictValue->GetList(key),
-                            nestingLevel + 1),
-                    V8_PROPERTY_ATTRIBUTE_NONE);
-        } else {
-            LOG(ERROR) << "[renderer] CefDictionaryValueToV8Value():"
-                          " unknown type, setting value to null";
-            success = ret->SetValue(key,
-                    CefV8Value::CreateNull(),
-                    V8_PROPERTY_ATTRIBUTE_NONE);
-        }
-        if (!success) {
+    for (const CefString& key : keys) {
+        if (!ret->SetValue(key,
+                           CefValueToV8Value(dictValue, key, nestingLevel),
+                           V8_PROPERTY_ATTRIBUTE_NONE)) {
             LOG(ERROR) << "[renderer] CefDictionaryValueToV8Value():"
                           " ret->SetValue() failed";
         }

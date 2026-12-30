@@ -10,11 +10,11 @@ include "../process_message_utils.pyx"
 cdef public void AccessibilityHandler_OnAccessibilityTreeChange(
             CefRefPtr[CefValue] cefValue
             ) noexcept with gil:
-    cdef object value = CefValueToPyValue(cefValue)
     cdef object callback
     try:
         callback = GetGlobalClientCallback("OnAccessibilityTreeChange")
         if callback:
+            value = CefValueToPyValue(cefValue)
             callback(value=value)
     except:
         (exc_type, exc_value, exc_trace) = sys.exc_info()
@@ -23,11 +23,11 @@ cdef public void AccessibilityHandler_OnAccessibilityTreeChange(
 cdef public void AccessibilityHandler_OnAccessibilityLocationChange(
             CefRefPtr[CefValue] cefValue
             ) noexcept with gil:
-    cdef object value = CefValueToPyValue(cefValue)
     cdef object callback
     try:
         callback = GetGlobalClientCallback("OnAccessibilityLocationChange")
         if callback:
+            value = CefValueToPyValue(cefValue)
             callback(value=value)
     except:
         (exc_type, exc_value, exc_trace) = sys.exc_info()
